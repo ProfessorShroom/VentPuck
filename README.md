@@ -43,7 +43,7 @@ Releases and betas are on the [Releases](https://github.com/ProfessorShroom/Vent
 - Boot animation with your own logo. Put a `logo.png` on the SD card to replace the default. This must be no larger than 1024x1024 and 1MB in size. I would suggest around 700x700 maximum for speed.
 - OTA updates over Wi-Fi from GitHub, with a Release or Beta channel.
 
-### Example screens
+### Example screens and video
 
 The boot screen, then in swipe order: Home, Boost, Oil and coolant, Intake air, RPM, Speed, Voltage, Load and throttle, 0-60 and Fault codes, then the settings menu.
 
@@ -57,6 +57,10 @@ Colour mode:
 
 <p align="center">
   <img src="images/ventpuckScreens.png" alt="VentPuck screens in colour mode"/>
+</p>
+
+<p align="center">
+  <a href="https://www.youtube.com/watch?v=hZZR1--vGaE"><img src="https://img.youtube.com/vi/hZZR1--vGaE/maxresdefault.jpg" alt="VentPuck in use (YouTube video)" width="700"/></a>
 </p>
 
 ### Supported cars
