@@ -73,6 +73,11 @@ static const lv_point_t CROSS_POINTS[] = {{2, 2}, {18, 18}};
 static const uint32_t CROSS_COLOUR = 0xFF5A5A;
 static const uint32_t FROST_COLOUR = 0x7FD8FF;
 static const float FROST_C = 3.0f;
+static const uint32_t TEMP_COLD_COLOUR = 0x5AA0FF;
+static const uint32_t TEMP_HOT_COLOUR = 0xFF5A5A;
+// lower and upper limits
+static const float OIL_COLD_C = 70.0f, OIL_HOT_C = 120.0f;
+static const float COOLANT_COLD_C = 70.0f, COOLANT_HOT_C = 110.0f;
 static const uint32_t AMBIENT_WAIT_MS = 5000;
 static bool voltFallback = false;
 static uint32_t ambientSeenAt = 0;
@@ -263,6 +268,20 @@ static void tempText(float c, char* out, size_t n) {
   }
   bool f = g_settings.tempUnit == "F";
   snprintf(out, n, "%.0f", f ? c * 9.0f / 5.0f + 32.0f : c);
+}
+
+static void tempColour(lv_obj_t* l, int m) {
+  int want = 0;
+  if (m == 1 || m == 2) {
+    float c = m == 1 ? g_live.oilC : g_live.coolantC;
+    float cold = m == 1 ? OIL_COLD_C : COOLANT_COLD_C;
+    float hot = m == 1 ? OIL_HOT_C : COOLANT_HOT_C;
+    if (!isnan(c)) want = c < cold ? 1 : (c > hot ? 2 : 0);
+  }
+  if ((int)(intptr_t)lv_obj_get_user_data(l) == want) return;
+  lv_obj_set_user_data(l, (void*)(intptr_t)want);
+  if (want == 0) lv_obj_remove_local_style_prop(l, LV_STYLE_TEXT_COLOR, 0);
+  else lv_obj_set_style_text_color(l, lv_color_hex(want == 1 ? TEMP_COLD_COLOUR : TEMP_HOT_COLOUR), 0);
 }
 
 static void metricText(int m, char* val, size_t vn, char* unit, size_t un) {
@@ -498,9 +517,11 @@ static void updateStrip() {
   tempText(g_live.oilC, t, sizeof t);
   snprintf(buf, sizeof buf, "%s°", t);
   setText(stripOilVal, buf);
+  tempColour(stripOilVal, 1);
   tempText(g_live.coolantC, t, sizeof t);
   snprintf(buf, sizeof buf, "%s°", t);
   setText(stripCoolVal, buf);
+  tempColour(stripCoolVal, 2);
 }
 
 static void showTop(const lv_img_dsc_t* icon, const char* text, bool frost) {
@@ -596,6 +617,7 @@ static void refreshValues() {
       metricText(m, val, sizeof val, unit, sizeof unit);
       snprintf(buf, sizeof buf, "%s %s", val, unit);
       setText(homeValue[i], buf);
+      tempColour(homeValue[i], m);
     }
     return;
   }
@@ -603,6 +625,7 @@ static void refreshValues() {
     for (int i = 0; i < 2; i++) {
       metricText(1 + i, val, sizeof val, unit, sizeof unit);
       setText(tempsValue[i], val);
+      tempColour(tempsValue[i], 1 + i);
       setText(tempsUnit[i], unit);
     }
     return;

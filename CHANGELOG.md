@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.10.0
+
+### Added
+- Oil and coolant temperatures change colour so you can tell at a glance when the engine is cold or too hot. They turn blue below 70°C (158°F) and red above 120°C (248°F) for oil or 110°C (230°F) for coolant, and stay their normal colour in between. This works everywhere the temperatures show: the home screen, the oil and coolant screen, and the strip along the bottom.
+
 ## 1.1.9.0
 
 ### Fixed
