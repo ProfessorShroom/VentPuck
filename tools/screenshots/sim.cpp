@@ -87,8 +87,8 @@ int main(int argc, char** argv) {
   g_settings.startScreen = "home";
   g_settings.darkMode = argc > 2 && strcmp(argv[2], "dark") == 0;
   g_live.state = OBD_LIVE;
-  g_live.oilC = 92;
-  g_live.coolantC = 88;
+  g_live.oilC = 62;
+  g_live.coolantC = 114;
   g_live.baroKpa = 101;
   g_live.mapKpa = 186;
   g_live.rpm = 850;
