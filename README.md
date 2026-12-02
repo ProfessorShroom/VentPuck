@@ -164,15 +164,19 @@ pio run -e ventpuck -t upload
 
 #### Latest Update
 
-**Version 1.1.9.0**
+**Version 1.1.10.0**
 
-- **_1.1.9.0_** The figures on screen no longer disappear while the automatic update check runs. The check pauses the car readings while it uses Wi-Fi, and after 10 seconds without new readings the figures used to go blank, then came back once the check finished. Now the last readings stay on screen during the check and update again as soon as it's done.
+- **_1.1.10.0_** Oil and coolant temperatures change colour so you can tell at a glance when the engine is cold or too hot. They turn blue below 70°C (158°F) and red above 120°C (248°F) for oil or 110°C (230°F) for coolant, and stay their normal colour in between. This works everywhere the temperatures show: the home screen, the oil and coolant screen, and the strip along the bottom.
 
 
 #### Older Updates
 
 <details markdown="1">
 <summary><strong>Version 1.x</strong></summary>
+
+**Version 1.1.9.0**
+
+- **_1.1.9.0_** The figures on screen no longer disappear while the automatic update check runs. The check pauses the car readings while it uses Wi-Fi, and after 10 seconds without new readings the figures used to go blank, then came back once the check finished. Now the last readings stay on screen during the check and update again as soon as it's done.
 
 **Version 1.1.8.2 / 1.1.8.1 / 1.1.8.0**
 
