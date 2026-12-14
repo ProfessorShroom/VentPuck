@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.10.1
+
+### Changed
+- Workflow changes, now uses ProfessorShroom[bot].
+
 ## 1.1.10.0
 
 ### Added
