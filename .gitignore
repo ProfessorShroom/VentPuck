@@ -12,3 +12,5 @@ sdkconfig.ventpuck
 *.log
 
 docs/
+__pycache__/
+*.pyc
