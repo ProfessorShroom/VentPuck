@@ -10,3 +10,5 @@ sdkconfig.ventpuck
 /CMakeLists.txt
 /dependencies.lock
 *.log
+
+docs/
