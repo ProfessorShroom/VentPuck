@@ -3,7 +3,7 @@
 ## 1.1.10.1
 
 ### Changed
-- Workflow changes, now uses ProfessorShroom[bot].
+- Workflow changes, now uses [ProfessorShroom[bot]](https://github.com/apps/professorshroom).
 
 ## 1.1.10.0
 
