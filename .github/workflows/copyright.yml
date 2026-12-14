@@ -44,9 +44,9 @@ jobs:
           fi
 
           # source files
-          find . -type f \( -name "*.cpp" -o -name "*.h" -o -name "*.hpp" -o -name "*.c" -o -name "*.ino" \) \
-            -not -path "./.git/*" -not -path "./.pio/*" \
-            -exec sed -i -E "s#//\s*Copyright © Charlie Howard 2026(-[0-9]{4})? All rights reserved\.?#// Copyright © Charlie Howard $RANGE All rights reserved#g" {} +
+          find . -type f \( -name "*.cpp" -o -name "*.h" -o -name "*.hpp" -o -name "*.c" -o -name "*.ino" -o -name "*.py" -o -name "*.sh" \) \
+            -not -path "./.git/*" -not -path "./.pio/*" -not -path "./lib/*" \
+            -exec sed -i -E "s#Copyright © Charlie Howard 2026(-[0-9]{4})? All rights reserved\.?#Copyright © Charlie Howard $RANGE All rights reserved#g" {} +
 
       - name: Commit and push changes
         env:
