@@ -18,6 +18,8 @@ struct Settings {
   bool flipScreen = false;
   bool bootAnimation = true;
   bool bootSound = true;
+  int oilWarning = 130;  // C, 0 = off
+  int coolantWarning = 115;  // C, 0 = off
   bool darkMode = true;
   bool topReading = true;
   bool sdLog = false;

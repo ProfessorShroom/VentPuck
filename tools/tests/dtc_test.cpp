@@ -1,0 +1,82 @@
+// Copyright © Charlie Howard 2026 All rights reserved
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+#include <string>
+#include "dtc.h"
+
+static int failures = 0;
+
+static void expectCodes(const char* reply, const char* want) {
+  DtcList list;
+  dtcParse(reply, &list);
+  std::string got;
+  for (int i = 0; i < list.count; i++) {
+    if (i) got += " ";
+    got += list.codes[i];
+  }
+  if (got != want) {
+    printf("FAIL codes \"%s\": got \"%s\", expected \"%s\"\n", reply, got.c_str(), want);
+    failures++;
+  }
+}
+
+static void expectClear(bool read, float kph, DtcClearCheck want) {
+  DtcClearCheck got = dtcClearCheck(read, kph);
+  if (got != want) {
+    printf("FAIL clear read=%d kph=%.1f: got %d, expected %d\n", read, kph, got, want);
+    failures++;
+  }
+}
+
+static std::string manyCodes(int count) {
+  char part[16];
+  snprintf(part, sizeof part, "43%02X", count);
+  std::string hex = part;
+  for (int i = 1; i <= count; i++) {
+    snprintf(part, sizeof part, "01%02X", i);
+    hex += part;
+  }
+  snprintf(part, sizeof part, "%03X", (int)hex.size() / 2);
+  std::string reply = part;
+  size_t at = 0;
+  for (int line = 0; at < hex.size(); line++) {
+    size_t n = line == 0 ? 12 : 14;
+    snprintf(part, sizeof part, "|%X:", line % 16);
+    reply += part + hex.substr(at, n);
+    at += n;
+  }
+  return reply;
+}
+
+int main() {
+  expectCodes("4300", "");
+  expectCodes("NO DATA", "");
+  expectCodes("43010301", "P0301");
+  expectCodes("430203010420", "P0301 P0420");
+  expectCodes("43010301|43010301", "P0301");
+  expectCodes("008|0:430303010420|1:C1000000000000", "P0301 P0420 U0100");
+
+  for (int count : {9, 14, 31}) {
+    DtcList list;
+    dtcParse(manyCodes(count).c_str(), &list);
+    if (list.count != count) {
+      printf("FAIL %d codes: got %d\n", count, list.count);
+      failures++;
+    }
+  }
+
+  expectClear(true, 0.0f, DTC_CLEAR_OK);
+  expectClear(true, 3.0f, DTC_CLEAR_OK);
+  expectClear(true, 4.0f, DTC_CLEAR_MOVING);
+  expectClear(true, 110.0f, DTC_CLEAR_MOVING);
+  expectClear(false, 0.0f, DTC_CLEAR_NO_SPEED);
+  expectClear(true, NAN, DTC_CLEAR_NO_SPEED);
+
+  if (failures) {
+    printf("%d test(s) failed\n", failures);
+    return 1;
+  }
+  printf("All fault code tests passed\n");
+  return 0;
+}

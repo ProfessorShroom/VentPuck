@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.1.11.0
+
+### Added
+- Temperature warning. If the oil reaches 130°C (266°F) or the coolant reaches 115°C (239°F) for 2 seconds, the whole screen turns red with the temperature, and VentPuck beeps every 10 seconds, whichever screen you're on. Tap it to clear it. It stays cleared unless the temperature climbs another 5°C, or drops 5°C below the limit and goes over again. It also goes away by itself once it's 5°C below the limit.
+- **Oil warning** and **Coolant warning** in the menu set those limits or turn them off (`oil_warning` and `coolant_warning` in `settings.ini`).
+- New theme, **BMW Sport**: red labels, units and icons with white readings, like newer BMW displays in Sport mode (`bmwsport` in `settings.ini`).
+- If there are more than 9 fault codes, the screen now goes through them 9 at a time and shows how many there are, for example "Fault codes 1-9 of 14". Before, only the first 9 were shown, with no sign that there were more. Up to 32 codes are read, instead of 12.
+- VentPuck goes back to the previous version if an update starts without its spare memory (PSRAM), which is what went wrong in 1.1.8.0. Before, it only went back if the update kept crashing.
+
+### Changed
+- The orange in the **BMW** and **BMW Modern** themes is redder, to match the 605 nm light BMW uses.
+
+### Fixed
+- Fault codes could be cleared while the car was moving. The speed isn't read on the fault codes screen, so after 10 seconds VentPuck no longer knew it and cleared the codes anyway. It now reads the speed from the car just before clearing, and doesn't clear if the car is moving or the speed can't be read.
+- Pressing Scan or Hold to clear with no car connected was remembered, and ran when the car next connected. It now says "Not connected to the car" and does nothing.
+- If a second update was installed within 5 minutes of the first one starting, the newer version wasn't protected by the automatic rollback.
+
 ## 1.1.10.1
 
 ### Changed

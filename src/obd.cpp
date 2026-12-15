@@ -861,6 +861,12 @@ static bool replyHasFailure(const String& r) {
          r.indexOf("ERROR") >= 0 || r.indexOf('?') >= 0 || r.indexOf("WRITE FAILED") >= 0;
 }
 
+static void dropDtcCommand() {
+  if (g_dtc.command == DTC_NONE && g_dtc.state != DTCS_SCANNING) return;
+  g_dtc.command = DTC_NONE;
+  g_dtc.state = DTCS_OFFLINE;
+}
+
 static void handleDtcCommand() {
   DtcCommand c = g_dtc.command;
   if (c == DTC_NONE) return;
@@ -881,6 +887,14 @@ static void handleDtcCommand() {
     g_dtc.state = DTCS_DONE;
   } else if (c == DTC_CLEAR) {
     g_dtc.state = DTCS_SCANNING;
+    float kph = NAN;
+    bool speedRead = readValue(0x0D, kph) || readValue(0x0D, kph);
+    DtcClearCheck check = dtcClearCheck(speedRead, kph);
+    if (check != DTC_CLEAR_OK) {
+      Log.printf("DTC clear refused: %s\n", check == DTC_CLEAR_MOVING ? "the car is moving" : "couldn't read the speed");
+      g_dtc.state = check == DTC_CLEAR_MOVING ? DTCS_MOVING : DTCS_NO_SPEED;
+      return;
+    }
     String r = cmd("04", 6000);
     Log.printf("DTC clear reply: %s\n", r.c_str());
     if (r.indexOf("44") >= 0 && !replyHasFailure(r)) {
@@ -991,6 +1005,7 @@ static void obdTask(void*) {
     lastTimedOut = false;
     initAdapter();
     probe();
+    dropDtcCommand();
     g_live.state = OBD_LIVE;
 
     while (!stopping && client && client->isConnected()) {
@@ -1009,6 +1024,8 @@ static void obdTask(void*) {
     }
     if (stopping) parkTask();
     Log.println("Disconnected, reconnecting...");
+    g_live.state = OBD_SEARCHING;
+    dropDtcCommand();
     clearLive();
     delay(1000);
   }

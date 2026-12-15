@@ -14,8 +14,14 @@ static const float VOLUME = 0.45f;
 static const int CHIME_MS = 1000;
 
 static I2SClass i2s;
-static bool busy = false;
+static const float WARNING_VOLUME = 0.8f;
+
+typedef float (*SoundFn)(float t);
+
+static volatile bool busy = false;
 static uint32_t startDelayMs = 0;
+static SoundFn soundFn = nullptr;
+static float soundVolume = VOLUME;
 
 static bool reg(uint8_t r, uint8_t v) {
   Wire.beginTransmission(ES8311_ADDR);
@@ -82,6 +88,15 @@ static float chime(float t) {
   return s * 0.41f * fadeOut;
 }
 
+static float warningBeeps(float t) {
+  const float PERIOD = 0.30f, LENGTH = 0.20f, FADE = 0.008f;
+  float u = fmodf(t, PERIOD);
+  if (t >= 3 * PERIOD || u >= LENGTH) return 0.0f;
+  float edge = fminf(u, LENGTH - u) / FADE;
+  if (edge > 1.0f) edge = 1.0f;
+  return edge * sinf(2.0f * (float)M_PI * 1760.0f * t);
+}
+
 static void writeSilence(int ms) {
   int16_t buf[128] = {0};
   int frames = RATE * ms / 1000;
@@ -94,9 +109,9 @@ static void playTask(void*) {
   int16_t* pcm = (int16_t*)heap_caps_malloc(total * sizeof(int16_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
   if (!pcm) pcm = (int16_t*)heap_caps_malloc(total * sizeof(int16_t), MALLOC_CAP_8BIT);
   if (pcm) {
-    for (int i = 0; i < total; i++) pcm[i] = (int16_t)(chime((float)i / RATE) * VOLUME * 32767.0f);
+    for (int i = 0; i < total; i++) pcm[i] = (int16_t)(soundFn((float)i / RATE) * soundVolume * 32767.0f);
   } else {
-    Log.println("Sound: out of memory, no boot sound");
+    Log.println("Sound: out of memory, not played");
   }
   uint32_t renderMs = millis() - t0;
   uint32_t elapsed = millis() - t0;
@@ -118,7 +133,7 @@ static void playTask(void*) {
 
     writeSilence(150);
   }
-  Log.printf("Sound: rendered in %u ms, played in %u ms (chime is %d ms)\n", (unsigned)renderMs,
+  Log.printf("Sound: rendered in %u ms, played in %u ms (sound is %d ms)\n", (unsigned)renderMs,
                 (unsigned)(millis() - playStart), CHIME_MS);
   digitalWrite(PA, LOW);
   i2s.end();
@@ -128,8 +143,10 @@ static void playTask(void*) {
   vTaskDelete(nullptr);
 }
 
-void soundPlayBoot(uint32_t delayMs) {
+static void play(SoundFn fn, float volume, uint32_t delayMs) {
   if (busy) return;
+  soundFn = fn;
+  soundVolume = volume;
   startDelayMs = delayMs;
   pinMode(PA, OUTPUT);
   digitalWrite(PA, LOW);
@@ -140,14 +157,18 @@ void soundPlayBoot(uint32_t delayMs) {
     return;
   }
   if (!codecInit()) {
-    Log.println("Sound: ES8311 not found, no boot sound");
+    Log.println("Sound: ES8311 not found, not played");
     i2s.end();
     return;
   }
   busy = true;
-  if (xTaskCreatePinnedToCore(playTask, "bootSound", 4096, nullptr, 5, nullptr, 0) != pdPASS) {
+  if (xTaskCreatePinnedToCore(playTask, "sound", 4096, nullptr, 5, nullptr, 0) != pdPASS) {
     Log.println("Sound: couldn't start playback task");
     i2s.end();
     busy = false;
   }
 }
+
+void soundPlayBoot(uint32_t delayMs) { play(chime, VOLUME, delayMs); }
+
+void soundPlayWarning() { play(warningBeeps, WARNING_VOLUME, 0); }

@@ -15,6 +15,8 @@
 #include "updater.h"
 #include "version.h"
 #include "sdlog.h"
+#include "sound.h"
+#include "tempAlert.h"
 
 LV_FONT_DECLARE(font_digits);
 
@@ -27,8 +29,8 @@ static const int LOAD_PAGE = 7;
 static const int RUN_PAGE = 8;
 static const int FAULT_PAGE = 9;
 static const int HOME_SLOTS = 4;
-static const int MENU_ROWS = 23;
-static const int MENU_ORDER[MENU_ROWS] = {0, 1, 2, 3, 4, 5, 19, 20, 6, 7, 8, 9, 10, 11, 17, 12, 13, 22, 14, 15, 18, 21, 16};
+static const int MENU_ROWS = 25;
+static const int MENU_ORDER[MENU_ROWS] = {0, 1, 2, 3, 4, 23, 24, 5, 19, 20, 6, 7, 8, 9, 10, 11, 17, 12, 13, 22, 14, 15, 18, 21, 16};
 
 struct MetricDef {
   const char* key;
@@ -78,6 +80,20 @@ static const uint32_t TEMP_HOT_COLOUR = 0xFF5A5A;
 // lower and upper limits
 static const float OIL_COLD_C = 70.0f, OIL_HOT_C = 120.0f;
 static const float COOLANT_COLD_C = 70.0f, COOLANT_HOT_C = 110.0f;
+static const int OIL_WARNING_STEPS[] = {0, 100, 105, 110, 115, 120, 125, 130, 135, 140, 145, 150};
+static const int COOLANT_WARNING_STEPS[] = {0, 100, 105, 110, 115, 120, 125, 130};
+static const uint32_t WARNING_BEEP_MS = 10000;
+static const uint32_t WARNING_TAP_MS = 500;
+static TempAlert oilAlert;
+static TempAlert coolantAlert;
+static lv_obj_t* warningObj;
+static lv_obj_t* warningIcon;
+static lv_obj_t* warningTitle;
+static lv_obj_t* warningValue;
+static lv_obj_t* warningLimit;
+static int warningShown = -1;
+static uint32_t warningAt = 0;
+static uint32_t warningBeepAt = 0;
 static const uint32_t AMBIENT_WAIT_MS = 5000;
 static bool voltFallback = false;
 static uint32_t ambientSeenAt = 0;
@@ -129,7 +145,8 @@ static String vehicleAtOpen;
 
 static const lv_color_t LAVENDER = LV_COLOR_MAKE(0xD9, 0xB8, 0xFF);
 
-static const uint32_t BMW_ORANGE = 0xFF6A00;
+static const uint32_t BMW_ORANGE = 0xFF4500;
+static const uint32_t BMW_RED = 0xFF1E1E;
 
 enum ThemeStyle : uint8_t {
   TS_ACCENT,
@@ -149,7 +166,8 @@ static const ThemeDef THEMES[] = {{"purple", "Purple", 0x8A5CFF, TS_ACCENT}, {"b
                                   {"yellow", "Yellow", 0xF2C230, TS_ACCENT}, {"orange", "Orange", 0xFF8A2A, TS_ACCENT},
                                   {"red", "Red", 0xFF4A4A, TS_ACCENT},       {"pink", "Pink", 0xFF5CA8, TS_ACCENT},
                                   {"white", "White", 0xDDDDDD, TS_ACCENT},   {"bmw", "BMW", BMW_ORANGE, TS_BMW},
-                                  {"bmwmodern", "BMW Modern", BMW_ORANGE, TS_BMW_MODERN}};
+                                  {"bmwmodern", "BMW Modern", BMW_ORANGE, TS_BMW_MODERN},
+                                  {"bmwsport", "BMW Sport", BMW_RED, TS_BMW_MODERN}};
 static const int THEME_COUNT = sizeof THEMES / sizeof THEMES[0];
 
 static lv_style_t stText;
@@ -400,29 +418,54 @@ static void runCb(lv_timer_t*) {
 }
 
 static void updateFaultLabels() {
+  const uint32_t CODES_PER_PAGE = 9;
+  const uint32_t CODES_PAGE_MS = 4000;
+  DtcState state = g_dtc.state;
+  int count = g_dtc.count;
+  bool showCodes = count > 0 && (state == DTCS_DONE || state == DTCS_MOVING || state == DTCS_NO_SPEED);
+  int first = 0;
+  char found[40];
+  snprintf(found, sizeof found, "Fault codes found");
+  if (showCodes && count > (int)CODES_PER_PAGE) {
+    uint32_t pages = (count + CODES_PER_PAGE - 1) / CODES_PER_PAGE;
+    first = (int)((lv_tick_get() / CODES_PAGE_MS) % pages * CODES_PER_PAGE);
+  }
+  int last = first + (int)CODES_PER_PAGE < count ? first + (int)CODES_PER_PAGE : count;
+  if (count > (int)CODES_PER_PAGE) snprintf(found, sizeof found, "Fault codes %d-%d of %d", first + 1, last, count);
   const char* status = "Press Scan";
-  switch (g_dtc.state) {
+  switch (state) {
     case DTCS_IDLE: break;
     case DTCS_SCANNING: status = "Working..."; break;
-    case DTCS_DONE: status = g_dtc.count == 0 ? "No fault codes" : "Fault codes found"; break;
+    case DTCS_DONE: status = count == 0 ? "No fault codes" : found; break;
     case DTCS_ERROR: status = "No reply from the car"; break;
     case DTCS_CLEARED: status = "Cleared. Scan to check"; break;
+    case DTCS_MOVING: status = "Stop the car first"; break;
+    case DTCS_NO_SPEED: status = "Can't read speed, not cleared"; break;
+    case DTCS_OFFLINE: status = "Not connected to the car"; break;
   }
   setText(faultStatus, status);
-  bool bad = g_dtc.state == DTCS_DONE && g_dtc.count > 0;
-  if (bad) lv_obj_set_style_img_recolor(faultIcon, lv_color_hex(0xFF5A5A), 0);
+  if (showCodes) lv_obj_set_style_img_recolor(faultIcon, lv_color_hex(0xFF5A5A), 0);
   else lv_obj_remove_local_style_prop(faultIcon, LV_STYLE_IMG_RECOLOR, 0);
   char buf[96] = "";
-  if (g_dtc.state == DTCS_DONE) {
-    int shown = g_dtc.count < 9 ? g_dtc.count : 9;
-    for (int i = 0; i < shown; i++) {
+  if (showCodes) {
+    for (int i = first; i < last; i++) {
       strcat(buf, g_dtc.codes[i]);
-      strcat(buf, i % 3 == 2 ? "\n" : "  ");
+      strcat(buf, (i - first) % 3 == 2 ? "\n" : "  ");
     }
   }
   setText(faultCodes, buf);
   if (buf[0]) lv_obj_add_flag(faultIcon, LV_OBJ_FLAG_HIDDEN);
   else lv_obj_clear_flag(faultIcon, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void requestDtc(DtcCommand command) {
+  if (g_dtc.state == DTCS_SCANNING) return;
+  if (g_live.state != OBD_LIVE) {
+    g_dtc.state = DTCS_OFFLINE;
+    return;
+  }
+  g_dtc.state = DTCS_SCANNING;
+  g_dtc.command = command;
 }
 
 static void faultCb(lv_timer_t*) {
@@ -433,20 +476,10 @@ static void faultCb(lv_timer_t*) {
   if (held < 1500) return;
   clearHolding = false;
   lv_bar_set_value(clearBar, 0, LV_ANIM_OFF);
-  float kph = g_live.speedKph;
-  if (!isnan(kph) && kph > 3.0f) {
-    setText(faultStatus, "Stop the car first");
-    return;
-  }
-  g_dtc.state = DTCS_SCANNING;
-  g_dtc.command = DTC_CLEAR;
+  requestDtc(DTC_CLEAR);
 }
 
-static void scanEvent(lv_event_t*) {
-  if (g_dtc.state == DTCS_SCANNING) return;
-  g_dtc.state = DTCS_SCANNING;
-  g_dtc.command = DTC_SCAN;
-}
+static void scanEvent(lv_event_t*) { requestDtc(DTC_SCAN); }
 
 static void clearEvent(lv_event_t* e) {
   lv_event_code_t code = lv_event_get_code(e);
@@ -485,6 +518,8 @@ static void updateWant() {
   } else if (curPage == RUN_PAGE) {
     mainMask = 1u << M_SPEED;
   }
+  if (g_settings.oilWarning) secMask |= 1u << M_OIL;
+  if (g_settings.coolantWarning) secMask |= 1u << M_COOLANT;
   if (g_settings.topReading) {
     secMask |= 1u << WANT_AMBIENT;
     if (voltFallback && topVoltageAllowed()) secMask |= 1u << M_VOLTAGE;
@@ -652,7 +687,59 @@ static void refreshValues() {
   updateStrip();
 }
 
-static void refreshCb(lv_timer_t*) { refreshValues(); }
+static void limitText(int limit, char* out, size_t n) {
+  char t[12];
+  tempText(limit, t, sizeof t);
+  snprintf(out, n, "%s°%s", t, g_settings.tempUnit.c_str());
+}
+
+static void warningClick(lv_event_t*) {
+  if (warningShown < 0 || lv_tick_elaps(warningAt) < WARNING_TAP_MS) return;
+  bool oil = warningShown == M_OIL;
+  Log.printf("Warning: %s cleared\n", oil ? "oil" : "coolant");
+  tempAlertClear(oil ? oilAlert : coolantAlert, oil ? g_live.oilC : g_live.coolantC);
+  warningShown = -1;
+  lv_obj_add_flag(warningObj, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void updateWarning() {
+  bool live = g_live.state == OBD_LIVE;
+  uint32_t now = lv_tick_get();
+  bool coolant = tempAlertUpdate(coolantAlert, live ? g_live.coolantC : NAN, g_settings.coolantWarning, now);
+  bool oil = tempAlertUpdate(oilAlert, live ? g_live.oilC : NAN, g_settings.oilWarning, now);
+  int want = coolant ? M_COOLANT : oil ? M_OIL : -1;
+  if (bootRunning() || menuOpen) want = -1;
+  if (want != warningShown) {
+    warningShown = want;
+    if (want < 0) {
+      lv_obj_add_flag(warningObj, LV_OBJ_FLAG_HIDDEN);
+    } else {
+      Log.printf("Warning: %s at %.0f C\n", want == M_OIL ? "oil" : "coolant", (float)(want == M_OIL ? g_live.oilC : g_live.coolantC));
+      lv_img_set_src(warningIcon, METRICS[want].icon);
+      setText(warningTitle, want == M_OIL ? "OIL TOO HOT" : "COOLANT TOO HOT");
+      lv_obj_clear_flag(warningObj, LV_OBJ_FLAG_HIDDEN);
+      warningAt = now;
+      warningBeepAt = now - WARNING_BEEP_MS;
+    }
+  }
+  if (want < 0) return;
+  char buf[40];
+  char limit[16];
+  tempText(want == M_OIL ? g_live.oilC : g_live.coolantC, buf, sizeof buf);
+  setText(warningValue, buf);
+  limitText(want == M_OIL ? g_settings.oilWarning : g_settings.coolantWarning, limit, sizeof limit);
+  snprintf(buf, sizeof buf, "Limit %s", limit);
+  setText(warningLimit, buf);
+  if (now - warningBeepAt >= WARNING_BEEP_MS) {
+    warningBeepAt = now;
+    soundPlayWarning();
+  }
+}
+
+static void refreshCb(lv_timer_t*) {
+  refreshValues();
+  updateWarning();
+}
 
 static void savePageCb(lv_timer_t*) {
   pageSaveTimer = nullptr;
@@ -793,6 +880,14 @@ static void menuText(int id, char* out, size_t n) {
     case 4:
       snprintf(out, n, "Temperature: °%s", g_settings.tempUnit.c_str());
       break;
+    case 23:
+    case 24: {
+      int limit = id == 23 ? g_settings.oilWarning : g_settings.coolantWarning;
+      if (limit) limitText(limit, tmp, sizeof tmp);
+      else snprintf(tmp, sizeof tmp, "Off");
+      snprintf(out, n, "%s warning: %s", id == 23 ? "Oil" : "Coolant", tmp);
+      break;
+    }
     case 5:
       snprintf(out, n, "Brightness: %d%%", g_settings.brightness);
       break;
@@ -1062,6 +1157,14 @@ static void startShutdown() {
   lv_timer_create(shutdownCb, 30, nullptr);
 }
 
+template <size_t N>
+static int nextStep(const int (&steps)[N], int current) {
+  for (int step : steps) {
+    if (step > current) return step;
+  }
+  return steps[0];
+}
+
 static void menuClick(lv_event_t* e) {
   if (!menuArmed) return;
   int id = (int)(intptr_t)lv_event_get_user_data(e);
@@ -1110,6 +1213,19 @@ static void menuClick(lv_event_t* e) {
     else g_settings.boostUnit = "bar";
   } else if (id == 4) {
     g_settings.tempUnit = g_settings.tempUnit == "C" ? "F" : "C";
+    char row[48];
+    for (int i = 23; i <= 24; i++) {
+      menuText(i, row, sizeof row);
+      lv_label_set_text(menuLabel[i], row);
+    }
+  } else if (id == 23) {
+    g_settings.oilWarning = nextStep(OIL_WARNING_STEPS, g_settings.oilWarning);
+    oilAlert = TempAlert();
+    updateWant();
+  } else if (id == 24) {
+    g_settings.coolantWarning = nextStep(COOLANT_WARNING_STEPS, g_settings.coolantWarning);
+    coolantAlert = TempAlert();
+    updateWant();
   } else if (id == 5) {
     int next = BRIGHTNESS_STEPS[0];
     for (int b : BRIGHTNESS_STEPS) {
@@ -1494,6 +1610,37 @@ static void buildMenu(lv_obj_t* scr) {
   buildBetaModal(scr);
 }
 
+static void buildWarning() {
+  warningObj = lv_obj_create(lv_layer_top());
+  lv_obj_remove_style_all(warningObj);
+  lv_obj_set_size(warningObj, SCREEN, SCREEN);
+  lv_obj_set_style_bg_color(warningObj, lv_color_hex(0xB00000), 0);
+  lv_obj_set_style_bg_opa(warningObj, LV_OPA_COVER, 0);
+  lv_obj_add_flag(warningObj, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_clear_flag(warningObj, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_add_event_cb(warningObj, warningClick, LV_EVENT_CLICKED, nullptr);
+  warningIcon = lv_img_create(warningObj);
+  lv_img_set_src(warningIcon, &iconOil);
+  lv_obj_set_style_img_recolor(warningIcon, lv_color_hex(0xFFFFFF), 0);
+  lv_obj_set_style_img_recolor_opa(warningIcon, LV_OPA_COVER, 0);
+  lv_obj_align(warningIcon, LV_ALIGN_TOP_MID, 0, 48);
+  auto text = [](const lv_font_t* font, int y, const char* s) {
+    lv_obj_t* l = lv_label_create(warningObj);
+    lv_obj_set_width(l, SCREEN);
+    lv_obj_set_pos(l, 0, y);
+    lv_obj_set_style_text_font(l, font, 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(0xFFFFFF), 0);
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_text(l, s);
+    return l;
+  };
+  warningTitle = text(&lv_font_montserrat_34, 112, "");
+  warningValue = text(&font_digits, 158, "--");
+  warningLimit = text(&lv_font_montserrat_28, 302, "");
+  text(&lv_font_montserrat_20, 372, "Tap to clear");
+  lv_obj_add_flag(warningObj, LV_OBJ_FLAG_HIDDEN);
+}
+
 static int startPage() {
   const String& s = g_settings.startScreen;
   if (s == "home") return 0;
@@ -1527,6 +1674,7 @@ void uiBuild(lv_obj_t* scr) {
   buildFaultPage(scr);
   buildChrome(scr);
   buildMenu(scr);
+  buildWarning();
   applyTheme();
   lv_obj_add_flag(scr, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(scr, rootEvent, LV_EVENT_ALL, nullptr);

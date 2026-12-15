@@ -35,7 +35,7 @@ struct WantData {
 extern WantData g_want;
 
 enum DtcCommand : uint8_t { DTC_NONE, DTC_SCAN, DTC_CLEAR };
-enum DtcState : uint8_t { DTCS_IDLE, DTCS_SCANNING, DTCS_DONE, DTCS_ERROR, DTCS_CLEARED };
+enum DtcState : uint8_t { DTCS_IDLE, DTCS_SCANNING, DTCS_DONE, DTCS_ERROR, DTCS_CLEARED, DTCS_MOVING, DTCS_NO_SPEED, DTCS_OFFLINE };
 
 struct DtcStatus {
   volatile DtcCommand command = DTC_NONE;

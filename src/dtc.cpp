@@ -52,6 +52,11 @@ static bool allHex(const char* s, int len) {
   return len > 0;
 }
 
+DtcClearCheck dtcClearCheck(bool speedRead, float kph) {
+  if (!speedRead || !(kph >= 0.0f)) return DTC_CLEAR_NO_SPEED;
+  return kph > 3.0f ? DTC_CLEAR_MOVING : DTC_CLEAR_OK;
+}
+
 void dtcParse(const char* reply, DtcList* out) {
   out->count = 0;
   char pending[160];

@@ -77,8 +77,14 @@ static void parseHomeItems(String val) {
   }
 }
 
+static int parseWarning(const String& v, int def) {
+  if (!parseBool(v, true)) return 0;
+  int c = v.toInt();
+  return c >= 60 && c <= 160 ? c : def;
+}
+
 static const char* SETTING_KEYS[] = {"update", "ssid", "password", "ssid2", "password2", "ssid3", "password3", "ssid4", "password4", "ssid5", "password5", "colour1", "colour2", "speed_unit", "boost_unit",
-                                     "temp_unit", "brightness", "flip_screen", "boot_animation", "boot_sound", "vehicle", "start_screen", "home_items", "dark_mode", "top_reading", "update_channel", "theme", "sd_log", "adapter_name"};
+                                     "temp_unit", "brightness", "flip_screen", "boot_animation", "boot_sound", "vehicle", "start_screen", "home_items", "dark_mode", "top_reading", "update_channel", "theme", "sd_log", "adapter_name", "oil_warning", "coolant_warning"};
 
 static bool wifiKey(const String& k, int* slot, bool* isPassword) {
   String rest;
@@ -127,6 +133,8 @@ static String iniValue(const char* key) {
   if (k == "dark_mode") return g_settings.darkMode ? "true" : "false";
   if (k == "top_reading") return g_settings.topReading ? "true" : "false";
   if (k == "sd_log") return g_settings.sdLog ? "true" : "false";
+  if (k == "oil_warning") return g_settings.oilWarning ? String(g_settings.oilWarning) : String("off");
+  if (k == "coolant_warning") return g_settings.coolantWarning ? String(g_settings.coolantWarning) : String("off");
   if (k == "vehicle") return g_settings.vehicle;
   if (k == "adapter_name") return g_settings.adapterName;
   if (k == "start_screen") return g_settings.startScreen;
@@ -167,7 +175,7 @@ static void applyKey(String key, String val) {
     val.toLowerCase();
     val.replace(" ", "");
     val.replace("_", "");
-    static const char* names[] = {"purple", "blue", "cyan", "green", "yellow", "orange", "red", "pink", "white", "bmw", "bmwmodern"};
+    static const char* names[] = {"purple", "blue", "cyan", "green", "yellow", "orange", "red", "pink", "white", "bmw", "bmwmodern", "bmwsport"};
     for (const char* n : names) {
       if (val == n) g_settings.theme = val;
     }
@@ -202,6 +210,10 @@ static void applyKey(String key, String val) {
     g_settings.topReading = parseBool(val, true);
   } else if (key == "sd_log") {
     g_settings.sdLog = parseBool(val, false);
+  } else if (key == "oil_warning") {
+    g_settings.oilWarning = parseWarning(val, g_settings.oilWarning);
+  } else if (key == "coolant_warning") {
+    g_settings.coolantWarning = parseWarning(val, g_settings.coolantWarning);
   } else if (key == "vehicle") {
     val.toLowerCase();
     if (val == "renault") val = "meganers3";
@@ -268,6 +280,9 @@ static bool writeIni() {
   f.printf("speed_unit=%s\n", iniValue("speed_unit").c_str());
   f.printf("boost_unit=%s\n", iniValue("boost_unit").c_str());
   f.printf("temp_unit=%s\n\n", iniValue("temp_unit").c_str());
+  f.print("# Temperature warnings: the oil and coolant temperatures, always in C, that bring up the full-screen warning and beep. 60 to 160, or off\n");
+  f.printf("oil_warning=%s\n", iniValue("oil_warning").c_str());
+  f.printf("coolant_warning=%s\n\n", iniValue("coolant_warning").c_str());
   f.print("# Screens: start_screen is last, home, boost, temps, rpm, speed, voltage, iat, load, zerosixty or faults\n");
   f.print("# home_items are the four readings on the home screen, from boost, oil, coolant, rpm, speed, voltage, iat, load, throttle\n");
   f.printf("start_screen=%s\n", iniValue("start_screen").c_str());
@@ -282,8 +297,8 @@ static bool writeIni() {
   f.printf("top_reading=%s\n", iniValue("top_reading").c_str());
   f.print("# Dark mode: true makes the background black, which saves power and looks best on the AMOLED\n");
   f.printf("dark_mode=%s\n", iniValue("dark_mode").c_str());
-  f.print("# Theme: purple, blue, cyan, green, yellow, orange, red, pink, white, bmw or bmwmodern. Purple uses colour1 and colour2 for the gradient.\n");
-  f.print("# bmw makes all the text BMW cluster orange, bmwmodern makes the labels orange and the readings white\n");
+  f.print("# Theme: purple, blue, cyan, green, yellow, orange, red, pink, white, bmw, bmwmodern or bmwsport. Purple uses colour1 and colour2 for the gradient.\n");
+  f.print("# bmw makes all the text BMW cluster orange, bmwmodern makes the labels orange and the readings white, bmwsport makes the labels red and the readings white\n");
   f.printf("theme=%s\n\n", iniValue("theme").c_str());
   f.print("# Logging: true writes the serial output to ventpuck.log on the card\n");
   f.printf("sd_log=%s\n", iniValue("sd_log").c_str());

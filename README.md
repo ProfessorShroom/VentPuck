@@ -35,11 +35,12 @@ Releases and betas are on the [Releases](https://github.com/ProfessorShroom/Vent
 - **0-60 mph** timer (or 0-100 km/h if you use km/h). It arms itself when you scroll to it and reads speed at the full rate. Tap to reset, and your best time is saved.
 - Outside air temperature at the top of every screen, which turns ice blue with a snowflake at 3°C or below. If the car doesn't report it, the battery voltage is shown instead on most screens. Both can be turned off with **Top reading** in the menu.
 - **Shut down** in the menu turns VentPuck off. Tap the screen or cycle the power to start it again.
-- **Fault codes** screen. Scan only runs when you press the button, and clearing codes is a tap and hold with a progress bar. It refuses to clear while the car is moving.
+- **Fault codes** screen. Scan only runs when you press the button, and clearing codes is a tap and hold with a progress bar. It refuses to clear while the car is moving, or if it can't read the speed.
 - Press and hold on any screen for the settings menu: car, speed, boost and temperature units, brightness, flip screen, top reading, start screen, home screen readings, boot animation, boot sound, dark mode, theme, auto update, update channel, shut down and version.
 - Dark mode with a pure black background, which suits the AMOLED.
 - Colour mode, if you prefer, which by default uses my classic blue to purple gradient. You can configure any colours you want in the .ini file.
-- A choice of theme for the text, icons and buttons in either mode: purple, blue, cyan, green, yellow, orange, red, pink, white, BMW or BMW Modern. In colour mode it changes the background gradient too, and the purple theme uses your own gradient colours from the .ini file. BMW makes all the text the orange of a classic BMW instrument cluster, and BMW Modern makes the labels orange and the readings white.
+- A full-screen warning with a beep if the oil or coolant gets too hot, on any screen. Tap to clear it, and set the limits or turn it off in the menu.
+- A choice of theme for the text, icons and buttons in either mode: purple, blue, cyan, green, yellow, orange, red, pink, white, BMW, BMW Modern or BMW Sport. In colour mode it changes the background gradient too, and the purple theme uses your own gradient colours from the .ini file. BMW makes all the text the orange of a classic BMW instrument cluster, BMW Modern makes the labels orange and the readings white, and BMW Sport makes the labels red and the readings white.
 - Boot animation with your own logo. Put a `logo.png` on the SD card to replace the default. This must be no larger than 1024x1024 and 1MB in size. I would suggest around 700x700 maximum for speed.
 - OTA updates over Wi-Fi from GitHub, with a Release or Beta channel.
 
@@ -108,6 +109,8 @@ colour2=#3A12A8
 speed_unit=mph
 boost_unit=bar
 temp_unit=C
+oil_warning=130
+coolant_warning=115
 start_screen=last
 home_items=oil,coolant,boost,rpm
 brightness=80
@@ -131,6 +134,7 @@ sd_log=false
 | `speed_unit` | `mph` or `kph` |
 | `boost_unit` | `bar`, `psi` or `kpa` |
 | `temp_unit` | `C` or `F` |
+| `oil_warning`, `coolant_warning` | Temperature in °C (always °C, whatever `temp_unit` is) that brings up the full-screen warning and beeps, 60 to 160, or `off`. Defaults 130 and 115 (also in the menu as **Oil warning** and **Coolant warning**) |
 | `start_screen` | `last`, `home`, `boost`, `temps`, `rpm`, `speed`, `voltage`, `iat`, `load`, `zerosixty` or `faults` |
 | `home_items` | Four of `boost`, `oil`, `coolant`, `rpm`, `speed`, `voltage`, `iat`, `load`, `throttle` |
 | `brightness` | 5 to 100 |
@@ -139,7 +143,7 @@ sd_log=false
 | `boot_animation` | `true` or `false` |
 | `boot_sound` | `true` or `false`, a short chime through the speaker at start up |
 | `dark_mode` | `true` or `false` (default `true`) |
-| `theme` | Theme, in both dark and colour mode: `purple`, `blue`, `cyan`, `green`, `yellow`, `orange`, `red`, `pink`, `white`, `bmw` (all text BMW cluster orange) or `bmwmodern` (orange labels, white readings). The old `accent` key still works |
+| `theme` | Theme, in both dark and colour mode: `purple`, `blue`, `cyan`, `green`, `yellow`, `orange`, `red`, `pink`, `white`, `bmw` (all text BMW cluster orange), `bmwmodern` (orange labels, white readings) or `bmwsport` (red labels, white readings). The old `accent` key still works |
 | `sd_log` | `true` or `false`, writes the serial output to `ventpuck.log` on the card (also in the menu as **SD logging**) |
 
 The Wi-Fi password is stored as plain text, and Wi-Fi is only ever used to check for updates.

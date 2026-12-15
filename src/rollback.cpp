@@ -11,7 +11,7 @@
 static const char* NS = "ventpuck";
 static const uint32_t TRIAL_MS = 5UL * 60UL * 1000UL;
 static const uint8_t MAX_CRASHES = 3;
-static bool onTrial = false;
+static volatile bool onTrial = false;
 
 static bool sameVersion(const char* a, const char* b) {
   FwVersion va, vb;
@@ -27,7 +27,7 @@ static void endTrial(Preferences& p) {
   p.remove("trialCrash");
 }
 
-static void rollBack(Preferences& p) {
+static void rollBack(Preferences& p, const char* why) {
   const esp_partition_t* other = esp_ota_get_next_update_partition(nullptr);
   esp_app_desc_t desc;
   if (!other || esp_ota_get_partition_description(other, &desc) != ESP_OK) {
@@ -44,7 +44,7 @@ static void rollBack(Preferences& p) {
   p.putString("badVer", FW_VERSION);
   endTrial(p);
   p.end();
-  Log.printf("Rollback: %s kept crashing, going back to the previous version in %s\n", FW_VERSION, other->label);
+  Log.printf("Rollback: %s %s, going back to the previous version in %s\n", FW_VERSION, why, other->label);
   delay(300);
   esp_restart();
 }
@@ -66,8 +66,9 @@ void rollbackBoot() {
   }
   Log.printf("Rollback: %s on trial, %u crash restart(s) so far (reset reason %d)\n", FW_VERSION, crashes,
              (int)reason);
-  if (crashes >= MAX_CRASHES) {
-    rollBack(p);
+  bool noPsram = ESP.getPsramSize() == 0;
+  if (noPsram || crashes >= MAX_CRASHES) {
+    rollBack(p, noPsram ? "started without its PSRAM" : "kept crashing");
     p.end();
     return;
   }
@@ -80,12 +81,13 @@ void rollbackLoop() {
   onTrial = false;
   Preferences p;
   if (!p.begin(NS, false)) return;
-  endTrial(p);
+  if (sameVersion(p.getString("trialVer", "").c_str(), FW_VERSION)) endTrial(p);
   p.end();
   Log.printf("Rollback: %s ran for 5 minutes, keeping it\n", FW_VERSION);
 }
 
 void rollbackArm(const char* tag) {
+  onTrial = false;
   Preferences p;
   if (!p.begin(NS, false)) return;
   p.putString("trialVer", tag);

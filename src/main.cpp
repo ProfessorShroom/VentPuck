@@ -13,6 +13,10 @@
 #include "sdlog.h"
 #include "rollback.h"
 
+#ifndef BOARD_HAS_PSRAM
+#error "BOARD_HAS_PSRAM is missing from build_flags in platformio.ini"
+#endif
+
 void setup() {
   powerInit();
   Serial.setTxBufferSize(2048);

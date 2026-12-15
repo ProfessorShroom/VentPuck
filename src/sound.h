@@ -4,3 +4,4 @@
 #include <stdint.h>
 
 void soundPlayBoot(uint32_t delayMs = 0);
+void soundPlayWarning();

@@ -46,11 +46,13 @@ bool updaterWifiActive() { return false; }
 bool updaterWifiConnected() { return false; }
 bool updaterStatus(char*, size_t) { return false; }
 void obdStart() {}
+void soundPlayWarning() {}
 void launchReset(float) {}
 void launchSample(float, uint32_t) {}
 LaunchState launchState() { return LAUNCH_IDLE; }
 float launchSeconds(uint32_t) { return 0.0f; }
 
+#include "../../src/tempAlert.cpp"
 #include "../../src/ui.cpp"
 
 static std::vector<lv_color_t> g_fb(SCREEN * SCREEN);
@@ -154,5 +156,21 @@ int main(int argc, char** argv) {
   }
   printf("Saved %s\n", menuPath);
   closeMenu();
+
+  g_live.coolantC = 118;
+  run(3000);
+  char warningPath[512];
+  snprintf(warningPath, sizeof warningPath, "%s/warning.ppm", outDir);
+  if (!savePpm(warningPath)) {
+    fprintf(stderr, "Couldn't write %s\n", warningPath);
+    return 1;
+  }
+  printf("Saved %s\n", warningPath);
+  warningClick(nullptr);
+  run(3000);
+  if (!lv_obj_has_flag(warningObj, LV_OBJ_FLAG_HIDDEN)) {
+    fprintf(stderr, "The warning didn't clear\n");
+    return 1;
+  }
   return saved == PAGE_COUNT ? 0 : 1;
 }
