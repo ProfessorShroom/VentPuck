@@ -168,16 +168,28 @@ pio run -e ventpuck -t upload
 
 #### Latest Update
 
-**Version 1.1.10.1 / 1.1.10.0**
+**Version 1.1.11.0**
 
-- **_1.1.10.1_** Workflow changes, now uses [ProfessorShroom[bot]](https://github.com/apps/professorshroom).
-- **_1.1.10.0_** Oil and coolant temperatures change colour so you can tell at a glance when the engine is cold or too hot. They turn blue below 70°C (158°F) and red above 120°C (248°F) for oil or 110°C (230°F) for coolant, and stay their normal colour in between. This works everywhere the temperatures show: the home screen, the oil and coolant screen, and the strip along the bottom.
+- **_1.1.11.0_** Temperature warning. If the oil reaches 130°C (266°F) or the coolant reaches 115°C (239°F) for 2 seconds, the whole screen turns red with the temperature, and VentPuck beeps every 10 seconds, whichever screen you're on. Tap it to clear it. It stays cleared unless the temperature climbs another 5°C, or drops 5°C below the limit and goes over again. It also goes away by itself once it's 5°C below the limit.
+- **_1.1.11.0_** **Oil warning** and **Coolant warning** in the menu set those limits or turn them off (`oil_warning` and `coolant_warning` in `settings.ini`).
+- **_1.1.11.0_** New theme, **BMW Sport**: red labels, units and icons with white readings, like newer BMW displays in Sport mode (`bmwsport` in `settings.ini`).
+- **_1.1.11.0_** If there are more than 9 fault codes, the screen now goes through them 9 at a time and shows how many there are, for example "Fault codes 1-9 of 14". Before, only the first 9 were shown, with no sign that there were more. Up to 32 codes are read, instead of 12.
+- **_1.1.11.0_** VentPuck goes back to the previous version if an update starts without its spare memory (PSRAM), which is what went wrong in 1.1.8.0. Before, it only went back if the update kept crashing.
+- **_1.1.11.0_** The orange in the **BMW** and **BMW Modern** themes is redder, to match the 605 nm light BMW uses.
+- **_1.1.11.0_** Fault codes could be cleared while the car was moving. The speed isn't read on the fault codes screen, so after 10 seconds VentPuck no longer knew it and cleared the codes anyway. It now reads the speed from the car just before clearing, and doesn't clear if the car is moving or the speed can't be read.
+- **_1.1.11.0_** Pressing Scan or Hold to clear with no car connected was remembered, and ran when the car next connected. It now says "Not connected to the car" and does nothing.
+- **_1.1.11.0_** If a second update was installed within 5 minutes of the first one starting, the newer version wasn't protected by the automatic rollback.
 
 
 #### Older Updates
 
 <details markdown="1">
 <summary><strong>Version 1.x</strong></summary>
+
+**Version 1.1.10.1 / 1.1.10.0**
+
+- **_1.1.10.1_** Workflow changes, now uses [ProfessorShroom[bot]](https://github.com/apps/professorshroom).
+- **_1.1.10.0_** Oil and coolant temperatures change colour so you can tell at a glance when the engine is cold or too hot. They turn blue below 70°C (158°F) and red above 120°C (248°F) for oil or 110°C (230°F) for coolant, and stay their normal colour in between. This works everywhere the temperatures show: the home screen, the oil and coolant screen, and the strip along the bottom.
 
 **Version 1.1.9.0**
 
