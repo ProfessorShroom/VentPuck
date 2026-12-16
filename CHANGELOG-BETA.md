@@ -2,6 +2,14 @@
 
 Release notes for beta versions. Full releases are in [CHANGELOG.md](CHANGELOG.md).
 
+## 1.1.15.0b2
+
+### Changed
+- VentPuck keeps the quicker Bluetooth connection if the adapter asks for a slower one, which may make readings update faster. If the connection drops soon after that, or the adapter stops replying, VentPuck uses the adapter's speed until it's restarted.
+
+### Fixed
+- If VentPuck connected to the adapter before the ignition was on, some readings, such as oil temperature, stayed blank until it was restarted. It now checks the car again once it starts answering.
+
 ## 1.1.15.0b1
 
 ### Added

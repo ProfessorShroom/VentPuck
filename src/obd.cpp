@@ -47,6 +47,12 @@ static int timeoutRun = 0;
 static uint32_t connectedAt = 0;
 static bool writeNoAck = true;
 static uint16_t loggedInterval = 0;
+static ble_gap_upd_params refused = {};
+static volatile uint32_t refusedAt = 0;
+static bool refusedLogged = false;
+static bool carAnswered = false;
+static uint32_t carCheckedAt = 0;
+static const uint32_t CAR_CHECK_MS = 5000;
 static uint32_t replyCount = 0;
 static uint32_t replyMs = 0;
 static uint32_t rateStart = 0;
@@ -240,6 +246,11 @@ class ScanWatcher : public NimBLEScanCallbacks {
 
 class LinkWatcher : public NimBLEClientCallbacks {
   bool onConnParamsUpdateRequest(NimBLEClient* c, const ble_gap_upd_params* p) override {
+    if (fastLink && p->itvl_max > FAST_INTERVAL) {
+      refused = *p;
+      refusedAt = millis();
+      return false;
+    }
     c->setConnectionParams(p->itvl_min, p->itvl_max, p->latency, p->supervision_timeout);
     return true;
   }
@@ -250,6 +261,10 @@ static LinkWatcher linkWatcher;
 
 static void logInterval(bool always) {
   if (!client || !client->isConnected()) return;
+  if (refusedAt && !refusedLogged) {
+    refusedLogged = true;
+    Log.printf("Bluetooth interval: the adapter asked for %.2f-%.2f ms, staying fast\n", refused.itvl_min * 1.25f, refused.itvl_max * 1.25f);
+  }
   uint16_t interval = client->getConnInfo().getConnInterval();
   if (!interval || (!always && interval == loggedInterval)) return;
   if (always || !loggedInterval) Log.printf("Bluetooth interval: %.2f ms\n", interval * 1.25f);
@@ -276,6 +291,10 @@ static void slowLink(const char* why) {
   fastLink = false;
   Log.printf("Bluetooth: %s, using the normal interval until restart\n", why);
   if (client && client->isConnected()) {
+    if (refusedAt) {
+      client->updateConnParams(refused.itvl_min, refused.itvl_max, refused.latency, refused.supervision_timeout);
+      return;
+    }
     client->updateConnParams(BLE_GAP_INITIAL_CONN_ITVL_MIN, BLE_GAP_INITIAL_CONN_ITVL_MAX, BLE_GAP_INITIAL_CONN_LATENCY,
                              BLE_GAP_INITIAL_SUPERVISION_TIMEOUT);
   }
@@ -366,6 +385,8 @@ static bool connectAdapter() {
     client->setConnectionParams(FAST_INTERVAL, FAST_INTERVAL, BLE_GAP_INITIAL_CONN_LATENCY, BLE_GAP_INITIAL_SUPERVISION_TIMEOUT);
   }
   timeoutRun = 0;
+  refusedAt = 0;
+  refusedLogged = false;
   Log.printf("Connecting to %s (type %u)...\n", targetAddr.c_str(), target->getAddress().getType());
   if (!client->connect(target)) {
     Log.println("Connection failed.");
@@ -874,6 +895,7 @@ static void printSummary() {
 static void probe() {
   memset(supported, 0, sizeof supported);
   memset(worked, 0, sizeof worked);
+  carAnswered = false;
   Log.println("\n--- Probing supported PIDs ---");
 
   Log.printf("0100 warm-up -> %s\n", cmd("0100", 10000).c_str());
@@ -886,6 +908,7 @@ static void probe() {
       Log.printf("PID %02X: no valid reply (ignition on? engine running?)\n", base);
       break;
     }
+    carAnswered = true;
     for (int i = 0; i < 32; i++) {
       if (d[i / 8] & (0x80 >> (i % 8))) supported[base + 1 + i] = true;
     }
@@ -916,6 +939,17 @@ static void probe() {
   if (g_settings.vehicle == "bmwe8x" || g_settings.vehicle == "bmwe8xturbo") probeBmw();
   printSummary();
   Log.println("--- Probe done ---\n");
+  carCheckedAt = millis();
+}
+
+static void checkCarAgain() {
+  if (carAnswered || millis() - carCheckedAt < CAR_CHECK_MS) return;
+  bool answered = cmd("0100", 10000).indexOf("4100") >= 0;
+  carCheckedAt = millis();
+  if (!answered) return;
+  Log.println("The car is answering now, checking what it supports again");
+  probe();
+  resetRate();
 }
 
 static void pollOnce() {
@@ -1318,6 +1352,7 @@ static void obdTask(void*) {
       pauseActive = pauseRequested;
       if (pauseActive) holdLive();
       if (pollEnabled && !pauseActive) {
+        checkCarAgain();
         if (pollAllMode) pollOnce();
         else pollNeeded();
       } else {
@@ -1334,6 +1369,8 @@ static void obdTask(void*) {
       if (millis() - connectedAt < FAST_TRIAL_MS) {
         useAck("the connection dropped early");
         slowLink("the fast connection dropped early");
+      } else if (refusedAt && millis() - refusedAt < FAST_TRIAL_MS) {
+        slowLink("the connection dropped after refusing the adapter's speed");
       }
     }
     g_live.state = OBD_SEARCHING;
