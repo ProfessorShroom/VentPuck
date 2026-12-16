@@ -61,7 +61,7 @@ Colour mode:
 </p>
 
 <p align="center">
-  <a href="https://www.youtube.com/watch?v=hZZR1--vGaE"><img src="https://img.youtube.com/vi/hZZR1--vGaE/maxresdefault.jpg" alt="VentPuck in use (YouTube video)" width="700"/></a>
+  <a href="https://www.youtube.com/watch?v=7n88tk_M11s"><img src="https://img.youtube.com/vi/7n88tk_M11s/maxresdefault.jpg" alt="VentPuck in use (YouTube video)" width="700"/></a>
 </p>
 
 ### Supported cars
