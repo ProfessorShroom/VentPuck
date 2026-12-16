@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.14.0
+
+### Added
+- VentPuck now looks for any BLE OBD2 adapter if it can't find an OBDLink, so other adapters should connect without changing `adapter_name` in `settings.ini`. An OBDLink is still used first if there's one in range. If something it tries doesn't answer like an OBD adapter, it moves on to the next one. If you've set `adapter_name` to a different name, it still only uses an adapter that matches.
+
+### Fixed
+- The README screenshots can be made again. The **Download log** change in 1.1.13.0 stopped them from building.
+
 ## 1.1.13.0
 
 ### Added

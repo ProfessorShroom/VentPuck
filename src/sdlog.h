@@ -1,7 +1,8 @@
 // Copyright © Charlie Howard 2026 All rights reserved
 #pragma once
 #include <Arduino.h>
-#include <Client.h>
+
+class Client;
 
 class SdLog : public Print {
  public:

@@ -300,7 +300,7 @@ static bool writeIni() {
   f.print("# These can also be changed from the on-screen menu: press and hold on any screen.\n\n");
   f.print("# Vehicle: meganers3 (Renault Megane RS Mk3), clio4rs (Renault Clio RS Mk4), megane4rs (Renault Megane RS Mk4) - all three add engine ECU readings such as oil temp, bmwe8x (BMW 1 Series E8x, standard OBD for now, no boost screen), bmwe8xturbo (BMW 135i / 1M, same as bmwe8x with the boost screen), generic (standard OBD only) or genericna (standard OBD, no boost screen)\n");
   f.printf("vehicle=%s\n\n", iniValue("vehicle").c_str());
-  f.print("# Adapter: part of the OBD adapter's Bluetooth name (not case sensitive). Leave it empty to use the first BLE OBD adapter it finds\n");
+  f.print("# Adapter: part of the OBD adapter's Bluetooth name (not case sensitive). With OBDLink, any other BLE OBD adapter is used if there isn't one. Leave it empty to use the first BLE OBD adapter it finds\n");
   f.printf("adapter_name=%s\n\n", iniValue("adapter_name").c_str());
   f.print("# Updates (Wi-Fi is only used to check for updates). update_channel is release or beta, and beta builds may be unstable\n");
   f.printf("update=%s\n", iniValue("update").c_str());

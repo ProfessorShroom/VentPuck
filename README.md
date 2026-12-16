@@ -128,7 +128,7 @@ sd_log=false
 | Key | Values |
 | --- | --- |
 | `vehicle` | `generic` (Generic Boost), `genericna` (Generic NA), `meganers3`, `clio4rs`, `megane4rs`, `bmwe8x`, `bmwe8xturbo` (135i / 1M) |
-| `adapter_name` | Part of the adapter's Bluetooth name, not case sensitive (default `OBDLink`). Leave it empty to use the first BLE OBD adapter it finds |
+| `adapter_name` | Part of the adapter's Bluetooth name, not case sensitive (default `OBDLink`). With the default, VentPuck uses any other BLE OBD adapter if it can't find an OBDLink. With any other name, it only uses an adapter that matches. Leave it empty to use the first BLE OBD adapter it finds |
 | `update` | `true` or `false`, whether to check for updates in the background after it starts |
 | `update_channel` | `release` or `beta` |
 | `ssid`, `password` | Your Wi-Fi, only used to check for updates, you can provide up to 5 different networks |

@@ -168,27 +168,53 @@ static bool advertisesSerial(const NimBLEAdvertisedDevice* d) {
   return d->isAdvertisingService(NimBLEUUID((uint16_t)0xFFF0)) || d->isAdvertisingService(NimBLEUUID((uint16_t)0xFFE0));
 }
 
-static bool looksLikeObd(const NimBLEAdvertisedDevice* d, const String& lowerName) {
+static bool nameLooksLikeObd(const String& lowerName) {
   return lowerName.indexOf("obd") >= 0 || lowerName.indexOf("elm") >= 0 || lowerName.indexOf("vlink") >= 0 ||
-         lowerName.indexOf("vgate") >= 0 || advertisesSerial(d);
+         lowerName.indexOf("vgate") >= 0;
 }
 
-static String want;
-static volatile bool scanFound = false;
+static const char* DEFAULT_ADAPTER = "obdlink";
+static const uint32_t OTHER_ADAPTER_MS = 2000;
 
-static bool isTarget(const NimBLEAdvertisedDevice* d) {
+enum AdapterRank : uint8_t { RANK_NONE, RANK_SERIAL, RANK_OBD_NAME, RANK_WANTED };
+
+static String want;
+static bool anyAdapter = false;
+static volatile bool scanFound = false;
+static volatile bool scanFoundOther = false;
+static const int REJECTED_MAX = 8;
+static String rejected[REJECTED_MAX];
+static int rejectedCount = 0;
+
+static bool isRejected(const String& addr) {
+  for (int i = 0; i < rejectedCount; i++) {
+    if (rejected[i] == addr) return true;
+  }
+  return false;
+}
+
+static void rejectAdapter(const String& addr) {
+  if (rejectedCount < REJECTED_MAX && !isRejected(addr)) rejected[rejectedCount++] = addr;
+}
+
+static AdapterRank adapterRank(const NimBLEAdvertisedDevice* d) {
   String name = d->getName().c_str();
   name.toLowerCase();
-  return want.length() ? name.indexOf(want) >= 0 : looksLikeObd(d, name);
+  if (want.length() && name.indexOf(want) >= 0) return RANK_WANTED;
+  if (!anyAdapter || isRejected(d->getAddress().toString().c_str())) return RANK_NONE;
+  if (nameLooksLikeObd(name)) return RANK_OBD_NAME;
+  return advertisesSerial(d) ? RANK_SERIAL : RANK_NONE;
+}
+
+static void noteAdapter(const NimBLEAdvertisedDevice* d) {
+  AdapterRank rank = adapterRank(d);
+  if (rank == RANK_WANTED || (rank != RANK_NONE && !want.length())) scanFound = true;
+  else if (rank == RANK_OBD_NAME) scanFoundOther = true;
 }
 
 class ScanWatcher : public NimBLEScanCallbacks {
-  void onDiscovered(const NimBLEAdvertisedDevice* d) override {
-    if (isTarget(d)) scanFound = true;
-  }
-  void onResult(const NimBLEAdvertisedDevice* d) override {
-    if (isTarget(d)) scanFound = true;
-  }
+  void onDiscovered(const NimBLEAdvertisedDevice* d) override { noteAdapter(d); }
+  void onResult(const NimBLEAdvertisedDevice* d) override { noteAdapter(d); }
 };
 
 class LinkWatcher : public NimBLEClientCallbacks {
@@ -215,6 +241,16 @@ static void slowLink(const char* why) {
   }
 }
 
+static String cmd(const String& c, uint32_t timeoutMs);
+
+static bool answersLikeObd() {
+  for (int i = 0; i < 2; i++) {
+    cmd("ATI", 3000);
+    if (gotPrompt) return true;
+  }
+  return false;
+}
+
 static bool connectAdapter() {
   NimBLEScan* scan = NimBLEDevice::getScan();
   scan->setActiveScan(true);
@@ -222,12 +258,19 @@ static bool connectAdapter() {
   want = g_settings.adapterName;
   want.trim();
   want.toLowerCase();
-  if (want.length()) Log.printf("Scanning for an adapter named '%s' (up to 8 s)...\n", g_settings.adapterName.c_str());
+  anyAdapter = !want.length() || want == DEFAULT_ADAPTER;
+  if (want.length()) Log.printf("Scanning for an adapter named '%s'%s (up to 8 s)...\n", g_settings.adapterName.c_str(), anyAdapter ? ", or any other BLE OBD adapter" : "");
   else Log.println("Scanning for any BLE OBD adapter (up to 8 s)...");
   scanFound = false;
+  scanFoundOther = false;
+  uint32_t otherAt = 0;
   uint32_t scanStart = millis();
   if (scan->start(8000, false)) {
-    while (!scanFound && scan->isScanning()) delay(20);
+    while (!scanFound && scan->isScanning()) {
+      if (scanFoundOther && !otherAt) otherAt = millis();
+      if (otherAt && millis() - otherAt >= OTHER_ADAPTER_MS) break;
+      delay(20);
+    }
     scan->stop();
   }
   Log.printf("Scan took %u ms\n", (unsigned)(millis() - scanStart));
@@ -235,20 +278,28 @@ static bool connectAdapter() {
   esp_task_wdt_reset();
 
   const NimBLEAdvertisedDevice* target = nullptr;
+  AdapterRank best = RANK_NONE;
   for (uint32_t i = 0; i < results.getCount(); i++) {
     const NimBLEAdvertisedDevice* d = results.getDevice(i);
     String name = d->getName().c_str();
     Log.printf("  found: %s [%s] type %u RSSI %d%s\n", name.length() ? name.c_str() : "(no name)",
                   d->getAddress().toString().c_str(), d->getAddress().getType(), d->getRSSI(),
                   advertisesSerial(d) ? " serial" : "");
-    if (!target && isTarget(d)) target = d;
+    AdapterRank rank = adapterRank(d);
+    if (rank > best) {
+      best = rank;
+      target = d;
+    }
   }
   if (!target) {
     Log.println("No adapter found. Is it plugged in, with the ignition on?");
+    rejectedCount = 0;
     return false;
   }
 
   String targetAddr = target->getAddress().toString().c_str();
+  bool guessed = best != RANK_WANTED;
+  if (guessed) Log.println("Trying the most likely adapter");
   if (targetAddr == "00:00:00:00:00:00") {
     Log.printf("Adapter address resolves to zero (stored bonds: %d), clearing bonds\n", NimBLEDevice::getNumBonds());
     NimBLEDevice::deleteAllBonds();
@@ -275,6 +326,7 @@ static bool connectAdapter() {
   Log.printf("Connecting to %s (type %u)...\n", targetAddr.c_str(), target->getAddress().getType());
   if (!client->connect(target)) {
     Log.println("Connection failed.");
+    if (guessed && !fastLink) rejectAdapter(targetAddr);
     slowLink("the fast connection failed");
     return false;
   }
@@ -306,12 +358,26 @@ static bool connectAdapter() {
 
   if (!rxChar || !txChar) {
     Log.println("Couldn't find a serial service (FFF0 with FFF1/FFF2, or FFE0 with FFE1).");
+    if (guessed) {
+      if (!fastLink) rejectAdapter(targetAddr);
+      client->disconnect();
+    }
     slowLink("setting up the fast connection failed");
     return false;
   }
   if (!rxChar->subscribe(true, onNotify)) {
     Log.println("Couldn't subscribe to notifications.");
+    if (guessed) {
+      if (!fastLink) rejectAdapter(targetAddr);
+      client->disconnect();
+    }
     slowLink("setting up the fast connection failed");
+    return false;
+  }
+  if (guessed && !answersLikeObd()) {
+    Log.println("It doesn't answer like an OBD adapter, trying another.");
+    rejectAdapter(targetAddr);
+    client->disconnect();
     return false;
   }
   Log.println("Subscribed, link ready.\n");

@@ -1,5 +1,6 @@
 // Copyright © Charlie Howard 2026 All rights reserved
 #include "sdlog.h"
+#include <Client.h>
 #include "FS.h"
 #include "SD_MMC.h"
 #include "esp_heap_caps.h"
