@@ -193,6 +193,17 @@ pio run -e ventpuck -t upload
 
 #### Latest Update
 
+**Version 1.1.14.0**
+
+- **_1.1.14.0_** VentPuck now looks for any BLE OBD2 adapter if it can't find an OBDLink, so other adapters should connect without changing `adapter_name` in `settings.ini`. An OBDLink is still used first if there's one in range. If something it tries doesn't answer like an OBD adapter, it moves on to the next one. If you've set `adapter_name` to a different name, it still only uses an adapter that matches.
+- **_1.1.14.0_** The README screenshots can be made again. The **Download log** change in 1.1.13.0 stopped them from building.
+
+
+#### Older Updates
+
+<details markdown="1">
+<summary><strong>Version 1.x</strong></summary>
+
 **Version 1.1.13.0**
 
 - **_1.1.13.0_** **Download log** on the Wi-Fi setup page, so you can get the log onto your phone without taking the SD card out. Turn on **SD logging** in the menu first. If the page that opens by itself won't download it, stay on VentPuck's Wi-Fi and open `192.168.4.1` in your normal browser.
@@ -202,12 +213,6 @@ pio run -e ventpuck -t upload
 - **_1.1.13.0_** On BMWs that need a special request for oil temperature, it's now read every 5 seconds instead of every 2, so it holds up the other readings less. It's still read every 2 seconds when it's at or over your oil warning limit.
 - **_1.1.13.0_** Sliding between screens should be slightly smoother, and VentPuck no longer redraws parts of the screen that haven't changed.
 - **_1.1.13.0_** The new way of sending requests from 1.1.13.0b2 isn't in this version, as it needs more testing.
-
-
-#### Older Updates
-
-<details markdown="1">
-<summary><strong>Version 1.x</strong></summary>
 
 **Version 1.1.12.0**
 
