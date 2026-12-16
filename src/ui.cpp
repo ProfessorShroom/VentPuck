@@ -13,6 +13,7 @@
 #include "launch.h"
 #include "power.h"
 #include "updater.h"
+#include "wifiSetup.h"
 #include "version.h"
 #include "sdlog.h"
 #include "sound.h"
@@ -29,8 +30,8 @@ static const int LOAD_PAGE = 7;
 static const int RUN_PAGE = 8;
 static const int FAULT_PAGE = 9;
 static const int HOME_SLOTS = 4;
-static const int MENU_ROWS = 25;
-static const int MENU_ORDER[MENU_ROWS] = {0, 1, 2, 3, 4, 23, 24, 5, 19, 20, 6, 7, 8, 9, 10, 11, 17, 12, 13, 22, 14, 15, 18, 21, 16};
+static const int MENU_ROWS = 26;
+static const int MENU_ORDER[MENU_ROWS] = {0, 1, 2, 3, 4, 23, 24, 5, 19, 20, 6, 7, 8, 9, 10, 11, 17, 12, 13, 25, 22, 14, 15, 18, 21, 16};
 
 struct MetricDef {
   const char* key;
@@ -914,6 +915,9 @@ static void menuText(int id, char* out, size_t n) {
     case 13:
       snprintf(out, n, "Theme: %s", THEMES[themeIndex()].label);
       break;
+    case 25:
+      snprintf(out, n, "Wi-Fi setup");
+      break;
     case 22:
       snprintf(out, n, "Auto update: %s", g_settings.update ? "On" : "Off");
       break;
@@ -1180,6 +1184,14 @@ static void menuClick(lv_event_t* e) {
   if (id == 14) {
     if (g_settings.updateChannel == "beta") setChannel("release");
     else lv_obj_clear_flag(betaModal, LV_OBJ_FLAG_HIDDEN);
+    return;
+  }
+  if (id == 25) {
+    settingsSave();
+    wifiSetupRequest();
+    Log.println("Wi-Fi setup requested, restarting");
+    delay(300);
+    ESP.restart();
     return;
   }
   if (id == 15) {

@@ -382,7 +382,7 @@ static void runCheck(bool forced) {
   const char* error = nullptr;
   if (wifiCount() == 0) {
     if (forced) {
-      uiShow("UPDATES", "No Wi-Fi set. Add ssid and password to settings.ini on the SD card.", -1);
+      uiShow("UPDATES", "No Wi-Fi set. Choose Wi-Fi setup in the menu to add it.", -1);
       pumpFor(4000);
     }
     uiClose();

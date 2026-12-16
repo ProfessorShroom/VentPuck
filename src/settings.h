@@ -39,4 +39,6 @@ void settingsInit();
 
 void settingsSave();
 int wifiCount();
+const char* settingsAddWifi(const String& ssid, const String& password);
+bool settingsRemoveWifi(const String& ssid);
 bool vehicleHasBoost();

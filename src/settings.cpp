@@ -106,6 +106,13 @@ static bool wifiKey(const String& k, int* slot, bool* isPassword) {
   return true;
 }
 
+static String quoteIfNeeded(const String& v) {
+  if (!v.length()) return v;
+  bool spaces = v.startsWith(" ") || v.endsWith(" ");
+  bool quotes = v.length() >= 2 && v.startsWith("\"") && v.endsWith("\"");
+  return spaces || quotes ? "\"" + v + "\"" : v;
+}
+
 static String iniValue(const char* key) {
   String k = key;
   char buf[16];
@@ -114,7 +121,7 @@ static String iniValue(const char* key) {
   if (k == "theme") return g_settings.theme;
   int wifiSlot;
   bool wifiPw;
-  if (wifiKey(k, &wifiSlot, &wifiPw)) return wifiPw ? g_settings.wifiPassword[wifiSlot] : g_settings.wifiSsid[wifiSlot];
+  if (wifiKey(k, &wifiSlot, &wifiPw)) return quoteIfNeeded(wifiPw ? g_settings.wifiPassword[wifiSlot] : g_settings.wifiSsid[wifiSlot]);
   if (k == "colour1") {
     snprintf(buf, sizeof buf, "#%06X", (unsigned)g_settings.colour1);
     return String(buf);
@@ -153,6 +160,42 @@ int wifiCount() {
     if (g_settings.wifiSsid[i].length() > 0) n++;
   }
   return n;
+}
+
+static bool hasControlChars(const String& v) {
+  for (size_t i = 0; i < v.length(); i++) {
+    if ((uint8_t)v[i] < 0x20 || v[i] == 0x7F) return true;
+  }
+  return false;
+}
+
+const char* settingsAddWifi(const String& ssid, const String& password) {
+  if (ssid.length() == 0) return "Enter the network name.";
+  if (ssid.length() > 32 || hasControlChars(ssid)) return "That network name isn't valid.";
+  if (password.length() > 0 && password.length() < 8) return "The password must be at least 8 characters.";
+  if (password.length() > 64 || hasControlChars(password)) return "That password isn't valid.";
+  int slot = -1;
+  for (int i = WIFI_SLOTS - 1; i >= 0; i--) {
+    if (g_settings.wifiSsid[i].length() == 0) slot = i;
+  }
+  for (int i = 0; i < WIFI_SLOTS; i++) {
+    if (g_settings.wifiSsid[i] == ssid) slot = i;
+  }
+  if (slot < 0) return "There's no room for another network. Remove one first.";
+  g_settings.wifiSsid[slot] = ssid;
+  g_settings.wifiPassword[slot] = password;
+  return nullptr;
+}
+
+bool settingsRemoveWifi(const String& ssid) {
+  bool removed = false;
+  for (int i = 0; i < WIFI_SLOTS; i++) {
+    if (ssid.length() == 0 || g_settings.wifiSsid[i] != ssid) continue;
+    g_settings.wifiSsid[i] = "";
+    g_settings.wifiPassword[i] = "";
+    removed = true;
+  }
+  return removed;
 }
 
 static void applyKey(String key, String val) {

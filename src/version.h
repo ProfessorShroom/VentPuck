@@ -1,4 +1,4 @@
 // Copyright © Charlie Howard 2026 All rights reserved
 #pragma once
 
-#define FW_VERSION "1.1.11.0"
+#define FW_VERSION "1.1.12.0"

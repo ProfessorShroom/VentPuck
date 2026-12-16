@@ -9,6 +9,7 @@
 #include "obd.h"
 #include "power.h"
 #include "updater.h"
+#include "wifiSetup.h"
 #include "version.h"
 #include "sdlog.h"
 #include "rollback.h"
@@ -51,6 +52,7 @@ void setup() {
     delay(5);
   }
 
+  wifiSetupBoot();
   updaterBoot();
 
   obdStart();

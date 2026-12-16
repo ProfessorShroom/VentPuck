@@ -40,6 +40,7 @@ void powerOff() {}
 void obdStop() {}
 bool obdStopped() { return true; }
 void updaterRequestNow() {}
+void wifiSetupRequest() {}
 void updaterBoot() {}
 const char* updaterReady() { return nullptr; }
 bool updaterWifiActive() { return false; }

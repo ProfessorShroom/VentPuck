@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.12.0
+
+### Added
+- **Wi-Fi setup** in the menu. Add your Wi-Fi from your phone, without taking the SD card out or even having one. VentPuck shows a QR code to join its own Wi-Fi, then a page opens where you can pick your network and enter the password, or remove saved ones.
+
+### Fixed
+- Wi-Fi names and passwords that start or end with a space, or have quotes around them, were changed when VentPuck saved its settings.
+
 ## 1.1.11.0
 
 ### Added

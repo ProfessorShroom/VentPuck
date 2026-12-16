@@ -36,12 +36,13 @@ Releases and betas are on the [Releases](https://github.com/ProfessorShroom/Vent
 - Outside air temperature at the top of every screen, which turns ice blue with a snowflake at 3°C or below. If the car doesn't report it, the battery voltage is shown instead on most screens. Both can be turned off with **Top reading** in the menu.
 - **Shut down** in the menu turns VentPuck off. Tap the screen or cycle the power to start it again.
 - **Fault codes** screen. Scan only runs when you press the button, and clearing codes is a tap and hold with a progress bar. It refuses to clear while the car is moving, or if it can't read the speed.
-- Press and hold on any screen for the settings menu: car, speed, boost and temperature units, brightness, flip screen, top reading, start screen, home screen readings, boot animation, boot sound, dark mode, theme, auto update, update channel, shut down and version.
+- Press and hold on any screen for the settings menu: car, speed, boost and temperature units, brightness, flip screen, top reading, start screen, home screen readings, boot animation, boot sound, dark mode, theme, oil and coolant warnings, Wi-Fi setup, auto update, update channel, SD logging, shut down and version.
 - Dark mode with a pure black background, which suits the AMOLED.
 - Colour mode, if you prefer, which by default uses my classic blue to purple gradient. You can configure any colours you want in the .ini file.
 - A full-screen warning with a beep if the oil or coolant gets too hot, on any screen. Tap to clear it, and set the limits or turn it off in the menu.
 - A choice of theme for the text, icons and buttons in either mode: purple, blue, cyan, green, yellow, orange, red, pink, white, BMW, BMW Modern or BMW Sport. In colour mode it changes the background gradient too, and the purple theme uses your own gradient colours from the .ini file. BMW makes all the text the orange of a classic BMW instrument cluster, BMW Modern makes the labels orange and the readings white, and BMW Sport makes the labels red and the readings white.
 - Boot animation with your own logo. Put a `logo.png` on the SD card to replace the default. This must be no larger than 1024x1024 and 1MB in size. I would suggest around 700x700 maximum for speed.
+- **Wi-Fi setup** from your phone. Scan a QR code on the screen, pick your network and enter the password, with no need for an SD card.
 - OTA updates over Wi-Fi from GitHub, with a Release or Beta channel.
 
 ### Example screens and video
@@ -83,7 +84,7 @@ Changing the car restarts the gauge.
 - **Display / controller** - a Waveshare ESP32-S3-Touch-AMOLED-1.75, which is an ESP32-S3 with a 1.75 inch AMOLED 466x466 round capacitive touch display.
 - **OBD2 adapter** - any **BLE** ELM327-style Bluetooth OBD2 adapter. The ESP32-S3 doesn't support Bluetooth Classic, so Classic-only adapters won't work. I used the OBDLink CX as it supports a sleep function to reduce power drain when the car is parked for longer than a few days, but the cheaper ones will work fine.
 - **Power** - 12 V to 5 V buck converter on a fuse piggyback, so the gauge turns on and off with the ignition. You could also use a USB C cable plugged in to the 12 V socket like a phone charger, but this is a lot less neat.
-- **SD card (optional)** - for `settings.ini` and a custom `logo.png`. VentPuck works fine without one, and the on-screen menu saves your settings to the gauge itself.
+- **SD card (optional)** - for `settings.ini` and a custom `logo.png`. VentPuck works fine without one, and the on-screen menu saves your settings to the gauge itself, including your Wi-Fi details.
 
 ### Settings
 
@@ -148,9 +149,21 @@ sd_log=false
 
 The Wi-Fi password is stored as plain text, and Wi-Fi is only ever used to check for updates.
 
+### Wi-Fi setup
+
+You can add your Wi-Fi from a phone, without taking the SD card out or even having one:
+
+1. Press and hold on any screen to open the menu, then choose **Wi-Fi setup**. VentPuck restarts and shows a QR code.
+2. Scan the code with your phone to join VentPuck's own Wi-Fi, or join it yourself with the name and password on the screen.
+3. The setup page should open by itself. If it doesn't, scan the second code or go to `192.168.4.1` in your browser.
+4. Pick your network, enter its password and choose **Save network**. You can save up to 5, and remove old ones.
+5. Choose **Finish and restart VentPuck**.
+
+VentPuck can't use 5 GHz networks. To use your phone's own hotspot, choose **Type the name...** and enter its name, because it can't be on while the phone is joined to VentPuck. Setup closes by itself after 5 minutes without being used, and its Wi-Fi password is different every time.
+
 ### Updates
 
-Flash VentPuck over USB once, then it can update itself over Wi-Fi from the releases on this page. Add your Wi-Fi details to `settings.ini`, then turn on **Auto update** in the menu (or set `update=true` in `settings.ini`). The check runs quietly in the background once VentPuck has connected to the car. Bluetooth and Wi-Fi share the same radio, so the readings pause while it checks and show `--` until it's done, then carry on as normal. If it finds a newer version, it downloads and installs it in the background, and a download badge appears at the top of the screen. The new version runs the next time VentPuck starts, or straight away if you tap the badge or choose **Restart into** in the menu. You can also run a check from the menu with **Check for updates now**, which shows progress on screen and restarts straight into the new version.
+Flash VentPuck over USB once, then it can update itself over Wi-Fi from the releases on this page. Add your Wi-Fi with **Wi-Fi setup** in the menu (or in `settings.ini`), then turn on **Auto update** in the menu (or set `update=true` in `settings.ini`). The check runs quietly in the background once VentPuck has connected to the car. Bluetooth and Wi-Fi share the same radio, so the readings pause while it checks and show `--` until it's done, then carry on as normal. If it finds a newer version, it downloads and installs it in the background, and a download badge appears at the top of the screen. The new version runs the next time VentPuck starts, or straight away if you tap the badge or choose **Restart into** in the menu. You can also run a check from the menu with **Check for updates now**, which shows progress on screen and restarts straight into the new version.
 
 Release versions look like `1.0.0.0` and betas look like `1.0.0.0b1`. On the Release channel only releases are used. On the Beta channel a beta is only used if it's newer than the latest release, so if the release and beta are the same version, or the release is newer, you get the release. Betas are test builds that may be unstable, so choosing Beta in the menu shows a warning first.
 
@@ -168,6 +181,17 @@ pio run -e ventpuck -t upload
 
 #### Latest Update
 
+**Version 1.1.12.0**
+
+- **_1.1.12.0_** **Wi-Fi setup** in the menu. Add your Wi-Fi from your phone, without taking the SD card out or even having one. VentPuck shows a QR code to join its own Wi-Fi, then a page opens where you can pick your network and enter the password, or remove saved ones.
+- **_1.1.12.0_** Wi-Fi names and passwords that start or end with a space, or have quotes around them, were changed when VentPuck saved its settings.
+
+
+#### Older Updates
+
+<details markdown="1">
+<summary><strong>Version 1.x</strong></summary>
+
 **Version 1.1.11.0**
 
 - **_1.1.11.0_** Temperature warning. If the oil reaches 130°C (266°F) or the coolant reaches 115°C (239°F) for 2 seconds, the whole screen turns red with the temperature, and VentPuck beeps every 10 seconds, whichever screen you're on. Tap it to clear it. It stays cleared unless the temperature climbs another 5°C, or drops 5°C below the limit and goes over again. It also goes away by itself once it's 5°C below the limit.
@@ -179,12 +203,6 @@ pio run -e ventpuck -t upload
 - **_1.1.11.0_** Fault codes could be cleared while the car was moving. The speed isn't read on the fault codes screen, so after 10 seconds VentPuck no longer knew it and cleared the codes anyway. It now reads the speed from the car just before clearing, and doesn't clear if the car is moving or the speed can't be read.
 - **_1.1.11.0_** Pressing Scan or Hold to clear with no car connected was remembered, and ran when the car next connected. It now says "Not connected to the car" and does nothing.
 - **_1.1.11.0_** If a second update was installed within 5 minutes of the first one starting, the newer version wasn't protected by the automatic rollback.
-
-
-#### Older Updates
-
-<details markdown="1">
-<summary><strong>Version 1.x</strong></summary>
 
 **Version 1.1.10.1 / 1.1.10.0**
 
