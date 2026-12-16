@@ -2,6 +2,18 @@
 
 Release notes for beta versions. Full releases are in [CHANGELOG.md](CHANGELOG.md).
 
+## 1.1.13.0b1
+
+### Added
+- **Download log** on the Wi-Fi setup page, so you can get the log onto your phone without taking the SD card out. Turn on **SD logging** in the menu first. If the page that opens by itself won't download it, stay on VentPuck's Wi-Fi and open `192.168.4.1` in your normal browser.
+
+### Changed
+- VentPuck connects to the car sooner. It starts looking for the adapter during the boot animation instead of after it, stops looking as soon as it finds it instead of always taking 8 seconds, and no longer runs a 3 second speed test each time it connects.
+- Readings should update faster. VentPuck asks the adapter for a quicker Bluetooth connection and picks up each reply as soon as it arrives. If the adapter can't keep up, VentPuck goes back to the normal connection until it's restarted.
+- The figures on screen now refresh 20 times a second instead of 10.
+- On BMWs that need a special request for oil temperature, it's now read every 5 seconds instead of every 2, so it holds up the other readings less. It's still read every 2 seconds when it's at or over your oil warning limit.
+- Sliding between screens should be slightly smoother, and VentPuck no longer redraws parts of the screen that haven't changed.
+
 ## 1.1.8.0b4
 
 ### Changed

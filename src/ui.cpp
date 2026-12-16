@@ -456,7 +456,7 @@ static void updateFaultLabels() {
   }
   setText(faultCodes, buf);
   if (buf[0]) lv_obj_add_flag(faultIcon, LV_OBJ_FLAG_HIDDEN);
-  else lv_obj_clear_flag(faultIcon, LV_OBJ_FLAG_HIDDEN);
+  else if (lv_obj_has_flag(faultIcon, LV_OBJ_FLAG_HIDDEN)) lv_obj_clear_flag(faultIcon, LV_OBJ_FLAG_HIDDEN);
 }
 
 static void requestDtc(DtcCommand command) {
@@ -574,8 +574,8 @@ static void showTop(const lv_img_dsc_t* icon, const char* text, bool frost) {
       lv_obj_remove_local_style_prop(topIcon, LV_STYLE_IMG_RECOLOR, 0);
     }
   }
-  lv_obj_clear_flag(topIcon, LV_OBJ_FLAG_HIDDEN);
-  lv_obj_clear_flag(topLbl, LV_OBJ_FLAG_HIDDEN);
+  if (lv_obj_has_flag(topIcon, LV_OBJ_FLAG_HIDDEN)) lv_obj_clear_flag(topIcon, LV_OBJ_FLAG_HIDDEN);
+  if (lv_obj_has_flag(topLbl, LV_OBJ_FLAG_HIDDEN)) lv_obj_clear_flag(topLbl, LV_OBJ_FLAG_HIDDEN);
 }
 
 static void setLink(LinkIcon& link, bool up) {
@@ -795,6 +795,8 @@ static void slideFinish() {
 }
 
 static void slideDone(lv_anim_t*) { slideSettle(); }
+
+bool uiSliding() { return animNew != nullptr; }
 
 static void showPage(int p, bool save, int dir = 0) {
   if (p < 0) p = PAGE_COUNT - 1;
@@ -1695,5 +1697,5 @@ void uiBuild(lv_obj_t* scr) {
   faultTimer = lv_timer_create(faultCb, 30, nullptr);
   lv_timer_pause(faultTimer);
   showPage(startPage(), false);
-  lv_timer_create(refreshCb, 100, nullptr);
+  lv_timer_create(refreshCb, 50, nullptr);
 }

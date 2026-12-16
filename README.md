@@ -43,6 +43,7 @@ Releases and betas are on the [Releases](https://github.com/ProfessorShroom/Vent
 - A choice of theme for the text, icons and buttons in either mode: purple, blue, cyan, green, yellow, orange, red, pink, white, BMW, BMW Modern or BMW Sport. In colour mode it changes the background gradient too, and the purple theme uses your own gradient colours from the .ini file. BMW makes all the text the orange of a classic BMW instrument cluster, BMW Modern makes the labels orange and the readings white, and BMW Sport makes the labels red and the readings white.
 - Boot animation with your own logo. Put a `logo.png` on the SD card to replace the default. This must be no larger than 1024x1024 and 1MB in size. I would suggest around 700x700 maximum for speed.
 - **Wi-Fi setup** from your phone. Scan a QR code on the screen, pick your network and enter the password, with no need for an SD card.
+- **Download log** from the same page, so you can send the log for troubleshooting without taking the SD card out.
 - OTA updates over Wi-Fi from GitHub, with a Release or Beta channel.
 
 ### Example screens and video
@@ -145,9 +146,9 @@ sd_log=false
 | `boot_sound` | `true` or `false`, a short chime through the speaker at start up |
 | `dark_mode` | `true` or `false` (default `true`) |
 | `theme` | Theme, in both dark and colour mode: `purple`, `blue`, `cyan`, `green`, `yellow`, `orange`, `red`, `pink`, `white`, `bmw` (all text BMW cluster orange), `bmwmodern` (orange labels, white readings) or `bmwsport` (red labels, white readings). The old `accent` key still works |
-| `sd_log` | `true` or `false`, writes the serial output to `ventpuck.log` on the card (also in the menu as **SD logging**) |
+| `sd_log` | `true` or `false`, writes the serial output to `ventpuck.log` on the card (also in the menu as **SD logging**). See [Getting the log](#getting-the-log) |
 
-The Wi-Fi password is stored as plain text, and Wi-Fi is only ever used to check for updates.
+The Wi-Fi password is stored as plain text, and VentPuck only ever joins your Wi-Fi to check for updates.
 
 ### Wi-Fi setup
 
@@ -160,6 +161,17 @@ You can add your Wi-Fi from a phone, without taking the SD card out or even havi
 5. Choose **Finish and restart VentPuck**.
 
 VentPuck can't use 5 GHz networks. To use your phone's own hotspot, choose **Type the name...** and enter its name, because it can't be on while the phone is joined to VentPuck. Setup closes by itself after 5 minutes without being used, and its Wi-Fi password is different every time.
+
+### Getting the log
+
+The log helps to work out what's going on if something isn't working with your car or adapter. It needs an SD card in VentPuck, but you don't have to take it out:
+
+1. Turn on **SD logging** in the menu, then use VentPuck as normal.
+2. Open **Wi-Fi setup** in the menu and join VentPuck's Wi-Fi with your phone, as above.
+3. Choose **Download log** at the bottom of the page. If nothing downloads, stay on VentPuck's Wi-Fi and open `192.168.4.1` in your normal browser, as the page that opens by itself often can't download files.
+4. Choose **Finish and restart VentPuck**.
+
+The log includes your Wi-Fi name and the names and addresses of nearby Bluetooth devices, so be careful where you share it.
 
 ### Updates
 

@@ -3,6 +3,7 @@
 #include <lvgl.h>
 
 void uiBuild(lv_obj_t* scr);
+bool uiSliding();
 
 struct ThemeColours {
   uint32_t bgOuter, bgCentre, menuBg, text, icon, btnMain, btnDark, btnPressed, value;

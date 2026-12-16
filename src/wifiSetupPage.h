@@ -16,6 +16,7 @@ p{margin:8px 0;color:#c9bfe0}
 label{display:block;margin:16px 0 6px}
 input,select,button{width:100%;padding:13px;border-radius:12px;border:1px solid #5b4790;background:#1d1238;color:#fff;font:inherit}
 button{border:0;background:#7443ea;font-weight:600;margin-top:20px}
+.button{display:block;padding:13px;border-radius:12px;background:#33245c;color:#fff;font-weight:600;text-align:center;text-decoration:none;margin-top:12px}
 button:disabled{opacity:.5}
 .plain{background:#33245c}
 .show{display:flex;align-items:center;gap:10px}
@@ -47,6 +48,13 @@ ul{list-style:none;margin:0;padding:0}
 <p id="message" role="status"></p>
 <h2>Saved networks</h2>
 <ul id="saved"></ul>
+<h2>Log</h2>
+<div id="logBox" hidden>
+<a id="log" class="button" href="/log" download="ventpuck.log">Download log</a>
+<p>If nothing downloads, stay on VentPuck's Wi-Fi and open 192.168.4.1 in your normal browser.</p>
+<p>The log includes your Wi-Fi name and nearby Bluetooth devices, so be careful where you share it.</p>
+</div>
+<p id="noLog">There's no log yet. Turn on SD logging in the VentPuck menu. It needs an SD card.</p>
 <button id="finish" class="plain" type="button">Finish and restart VentPuck</button>
 </main>
 <main id="done" hidden>
@@ -106,6 +114,9 @@ function showSaved(state) {
 async function load() {
   const state = await (await call("/state")).json();
   showSaved(state);
+  $("logBox").hidden = !state.log;
+  $("noLog").hidden = !!state.log;
+  $("log").textContent = "Download log (" + (state.log / 1048576).toFixed(1) + " MB)";
   if (!$("network").options.length) {
     for (const network of state.networks) $("network").add(new Option(network, network));
     $("network").add(new Option("Type the name...", ""));

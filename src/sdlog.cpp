@@ -107,3 +107,38 @@ void logApply() {
   }
   if (!task) xTaskCreatePinnedToCore(logTask, "sdlog", 6144, nullptr, 1, &task, 0);
 }
+
+static const char* const LOG_FILES[] = {LOG_OLD_PATH, LOG_PATH};
+
+size_t logFileSize() {
+  if (!g_sdOk) return 0;
+  size_t total = 0;
+  for (const char* path : LOG_FILES) {
+    if (!SD_MMC.exists(path)) continue;
+    File f = SD_MMC.open(path, FILE_READ);
+    if (f) total += f.size();
+  }
+  return total;
+}
+
+size_t logCopyTo(Client& out, size_t total, void (*progress)(size_t done, size_t total)) {
+  const size_t CHUNK = 4096;
+  uint8_t* buf = (uint8_t*)malloc(CHUNK);
+  if (!buf) return 0;
+  size_t done = 0;
+  bool ok = true;
+  for (const char* path : LOG_FILES) {
+    if (!ok || !SD_MMC.exists(path)) continue;
+    File f = SD_MMC.open(path, FILE_READ);
+    while (ok && f && done < total) {
+      size_t want = total - done < CHUNK ? total - done : CHUNK;
+      size_t n = f.read(buf, want);
+      if (n == 0) break;
+      ok = out.connected() && out.write(buf, n) == n;
+      if (ok) done += n;
+      progress(done, total);
+    }
+  }
+  free(buf);
+  return done;
+}

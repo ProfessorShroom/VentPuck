@@ -2,4 +2,5 @@
 #pragma once
 
 void wifiSetupRequest();
+bool wifiSetupBootPending();
 void wifiSetupBoot();

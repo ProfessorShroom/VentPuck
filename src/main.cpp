@@ -5,6 +5,7 @@
 #include "touch.h"
 #include "settings.h"
 #include "boot.h"
+#include "ui.h"
 #include "sound.h"
 #include "obd.h"
 #include "power.h"
@@ -46,6 +47,9 @@ void setup() {
   bootStart();
   if (g_settings.bootSound) soundPlayBoot(bootRunning() ? 1450 : 0);
 
+  bool radioNeeded = wifiSetupBootPending() || updaterBootPending();
+  if (!radioNeeded) obdStart();
+
   uint32_t waitStart = millis();
   while (bootRunning() && millis() - waitStart < 4000) {
     displayLoop();
@@ -55,7 +59,7 @@ void setup() {
   wifiSetupBoot();
   updaterBoot();
 
-  obdStart();
+  if (radioNeeded) obdStart();
   updaterStartBackground();
 }
 
@@ -68,5 +72,5 @@ void loop() {
   }
   rollbackLoop();
   displayLoop();
-  delay(5);
+  delay(uiSliding() ? 1 : 5);
 }

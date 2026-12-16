@@ -18,6 +18,7 @@ static portMUX_TYPE rxMux = portMUX_INITIALIZER_UNLOCKED;
 static char rxBuf[1024];
 static size_t rxLen = 0;
 static volatile bool gotPrompt = false;
+static SemaphoreHandle_t promptSignal = nullptr;
 static bool lastTimedOut = false;
 static bool pollEnabled = true;
 static volatile bool pauseRequested = false;
@@ -36,6 +37,13 @@ static int bmwFormula = 0;
 
 static const uint32_t STALE_MS = 10000;
 static const uint32_t WDT_MS = 60000;
+
+static const uint16_t FAST_INTERVAL = 12;
+static const uint32_t FAST_TRIAL_MS = 60000;
+static const int FAST_MAX_TIMEOUTS = 3;
+static bool fastLink = true;
+static int timeoutRun = 0;
+static uint32_t connectedAt = 0;
 
 struct Tracked {
   volatile float* value;
@@ -118,16 +126,19 @@ static int decimals(const KeyPid& k) {
 }
 
 static void onNotify(NimBLERemoteCharacteristic*, uint8_t* data, size_t len, bool) {
+  bool prompt = false;
   portENTER_CRITICAL(&rxMux);
   for (size_t i = 0; i < len; i++) {
     char c = (char)data[i];
     if (c == '>') {
       gotPrompt = true;
+      prompt = true;
     } else if (rxLen < sizeof rxBuf - 1) {
       rxBuf[rxLen++] = c;
     }
   }
   portEXIT_CRITICAL(&rxMux);
+  if (prompt) xSemaphoreGive(promptSignal);
 }
 
 static void rxClear() {
@@ -135,6 +146,7 @@ static void rxClear() {
   rxLen = 0;
   gotPrompt = false;
   portEXIT_CRITICAL(&rxMux);
+  xSemaphoreTake(promptSignal, 0);
 }
 
 static String rxTake() {
@@ -161,15 +173,65 @@ static bool looksLikeObd(const NimBLEAdvertisedDevice* d, const String& lowerNam
          lowerName.indexOf("vgate") >= 0 || advertisesSerial(d);
 }
 
+static String want;
+static volatile bool scanFound = false;
+
+static bool isTarget(const NimBLEAdvertisedDevice* d) {
+  String name = d->getName().c_str();
+  name.toLowerCase();
+  return want.length() ? name.indexOf(want) >= 0 : looksLikeObd(d, name);
+}
+
+class ScanWatcher : public NimBLEScanCallbacks {
+  void onDiscovered(const NimBLEAdvertisedDevice* d) override {
+    if (isTarget(d)) scanFound = true;
+  }
+  void onResult(const NimBLEAdvertisedDevice* d) override {
+    if (isTarget(d)) scanFound = true;
+  }
+};
+
+class LinkWatcher : public NimBLEClientCallbacks {
+  bool onConnParamsUpdateRequest(NimBLEClient* c, const ble_gap_upd_params* p) override {
+    c->setConnectionParams(p->itvl_min, p->itvl_max, p->latency, p->supervision_timeout);
+    return true;
+  }
+};
+
+static ScanWatcher scanWatcher;
+static LinkWatcher linkWatcher;
+
+static void logInterval() {
+  if (client && client->isConnected()) Log.printf("Bluetooth interval: %.2f ms\n", client->getConnInfo().getConnInterval() * 1.25f);
+}
+
+static void slowLink(const char* why) {
+  if (!fastLink) return;
+  fastLink = false;
+  Log.printf("Bluetooth: %s, using the normal interval until restart\n", why);
+  if (client && client->isConnected()) {
+    client->updateConnParams(BLE_GAP_INITIAL_CONN_ITVL_MIN, BLE_GAP_INITIAL_CONN_ITVL_MAX, BLE_GAP_INITIAL_CONN_LATENCY,
+                             BLE_GAP_INITIAL_SUPERVISION_TIMEOUT);
+  }
+}
+
 static bool connectAdapter() {
   NimBLEScan* scan = NimBLEDevice::getScan();
   scan->setActiveScan(true);
-  String want = g_settings.adapterName;
+  scan->setScanCallbacks(&scanWatcher);
+  want = g_settings.adapterName;
   want.trim();
   want.toLowerCase();
-  if (want.length()) Log.printf("Scanning for an adapter named '%s' (8 s)...\n", g_settings.adapterName.c_str());
-  else Log.println("Scanning for any BLE OBD adapter (8 s)...");
-  NimBLEScanResults results = scan->getResults(8000, false);
+  if (want.length()) Log.printf("Scanning for an adapter named '%s' (up to 8 s)...\n", g_settings.adapterName.c_str());
+  else Log.println("Scanning for any BLE OBD adapter (up to 8 s)...");
+  scanFound = false;
+  uint32_t scanStart = millis();
+  if (scan->start(8000, false)) {
+    while (!scanFound && scan->isScanning()) delay(20);
+    scan->stop();
+  }
+  Log.printf("Scan took %u ms\n", (unsigned)(millis() - scanStart));
+  NimBLEScanResults results = scan->getResults();
   esp_task_wdt_reset();
 
   const NimBLEAdvertisedDevice* target = nullptr;
@@ -179,9 +241,7 @@ static bool connectAdapter() {
     Log.printf("  found: %s [%s] type %u RSSI %d%s\n", name.length() ? name.c_str() : "(no name)",
                   d->getAddress().toString().c_str(), d->getAddress().getType(), d->getRSSI(),
                   advertisesSerial(d) ? " serial" : "");
-    if (target) continue;
-    name.toLowerCase();
-    if (want.length() ? name.indexOf(want) >= 0 : looksLikeObd(d, name)) target = d;
+    if (!target && isTarget(d)) target = d;
   }
   if (!target) {
     Log.println("No adapter found. Is it plugged in, with the ignition on?");
@@ -207,15 +267,24 @@ static bool connectAdapter() {
     Log.println("Couldn't create a BLE client.");
     return false;
   }
+  client->setClientCallbacks(&linkWatcher, false);
+  if (fastLink) {
+    client->setConnectionParams(FAST_INTERVAL, FAST_INTERVAL, BLE_GAP_INITIAL_CONN_LATENCY, BLE_GAP_INITIAL_SUPERVISION_TIMEOUT);
+  }
+  timeoutRun = 0;
   Log.printf("Connecting to %s (type %u)...\n", targetAddr.c_str(), target->getAddress().getType());
   if (!client->connect(target)) {
     Log.println("Connection failed.");
+    slowLink("the fast connection failed");
     return false;
   }
+  connectedAt = millis();
+  scan->clearResults();
   esp_task_wdt_reset();
   Log.printf("Connected, MTU %u\n", client->getMTU());
 
   Log.printf("Secure connection: %s\n", client->secureConnection() ? "ok" : "not established");
+  logInterval();
 
   esp_task_wdt_reset();
   Log.println("Services:");
@@ -237,10 +306,12 @@ static bool connectAdapter() {
 
   if (!rxChar || !txChar) {
     Log.println("Couldn't find a serial service (FFF0 with FFF1/FFF2, or FFE0 with FFE1).");
+    slowLink("setting up the fast connection failed");
     return false;
   }
   if (!rxChar->subscribe(true, onNotify)) {
     Log.println("Couldn't subscribe to notifications.");
+    slowLink("setting up the fast connection failed");
     return false;
   }
   Log.println("Subscribed, link ready.\n");
@@ -267,10 +338,16 @@ static String cmd(const String& c, uint32_t timeoutMs = 5000) {
   rxClear();
   if (!client || !txChar || !bleWrite(c + "\r")) return "WRITE FAILED";
   uint32_t start = millis();
-  while (!gotPrompt && millis() - start < timeoutMs) delay(5);
+  while (!gotPrompt) {
+    uint32_t waited = millis() - start;
+    if (waited >= timeoutMs) break;
+    xSemaphoreTake(promptSignal, pdMS_TO_TICKS(timeoutMs - waited));
+  }
   esp_task_wdt_reset();
   bool ok = gotPrompt;
   lastTimedOut = !ok;
+  timeoutRun = ok ? 0 : timeoutRun + 1;
+  if (timeoutRun >= FAST_MAX_TIMEOUTS) slowLink("the adapter stopped replying");
   String r = rxTake();
   r.trim();
   r.replace("\r", "|");
@@ -630,7 +707,6 @@ static void probe() {
   if (g_settings.vehicle == "meganers3" || g_settings.vehicle == "clio4rs" || g_settings.vehicle == "megane4rs") probeRenault();
   if (g_settings.vehicle == "bmwe8x" || g_settings.vehicle == "bmwe8xturbo") probeBmw();
   printSummary();
-  if (supported[0x0D]) speedRate(3000);
   Log.println("--- Probe done ---\n");
 }
 
@@ -748,6 +824,7 @@ static float throttleScaled(float raw) {
 
 static const uint32_t TEMP_MS = 2000;
 static const uint32_t VOLT_MS = 1000;
+static const uint32_t BMW_OIL_MS = 5000;
 
 static void pollNeeded() {
   static uint32_t cycle = 0;
@@ -782,7 +859,8 @@ static void pollNeeded() {
     put(g_live.coolantC, v);
     any = true;
   }
-  if (needSlow(M_OIL, g_live.oilC, TEMP_MS)) {
+  bool oilOver = g_settings.oilWarning > 0 && g_live.oilC >= g_settings.oilWarning;
+  if (needSlow(M_OIL, g_live.oilC, bmwOil && !oilOver ? BMW_OIL_MS : TEMP_MS)) {
     if (renaultOil) {
       if (readDidValue(0x2007, v)) {
         put(g_live.oilC, v);
@@ -792,6 +870,8 @@ static void pollNeeded() {
       if (bmwReadOil(v)) {
         put(g_live.oilC, v);
         any = true;
+      } else if (!oilOver && !isnan(g_live.oilC)) {
+        lastSlowRead[M_OIL] = now - (BMW_OIL_MS - TEMP_MS);
       }
     } else if (worked[0x5C] && readValue(0x5C, v)) {
       put(g_live.oilC, v);
@@ -929,6 +1009,7 @@ static void handleSerial() {
         Log.println("Polling what the screen needs");
       } else if (lineBuf.equalsIgnoreCase("probe")) {
         probe();
+        if (supported[0x0D]) speedRate(3000);
       } else if (lineBuf.equalsIgnoreCase("bmw")) {
         probeBmw();
       } else if (lineBuf.equalsIgnoreCase("reinit")) {
@@ -1005,6 +1086,7 @@ static void obdTask(void*) {
     lastTimedOut = false;
     initAdapter();
     probe();
+    logInterval();
     dropDtcCommand();
     g_live.state = OBD_LIVE;
 
@@ -1024,6 +1106,7 @@ static void obdTask(void*) {
     }
     if (stopping) parkTask();
     Log.println("Disconnected, reconnecting...");
+    if (millis() - connectedAt < FAST_TRIAL_MS) slowLink("the fast connection dropped early");
     g_live.state = OBD_SEARCHING;
     dropDtcCommand();
     clearLive();
@@ -1047,5 +1130,6 @@ void obdPause(bool pause) {
 bool obdStopped() { return stopped || g_live.state == OBD_STARTING || g_live.state == OBD_SEARCHING; }
 
 void obdStart() {
+  promptSignal = xSemaphoreCreateBinary();
   xTaskCreatePinnedToCore(obdTask, "obd", 12288, nullptr, 1, nullptr, 0);
 }

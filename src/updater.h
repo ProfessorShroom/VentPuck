@@ -3,6 +3,7 @@
 #include <stddef.h>
 
 void updaterRequestNow();
+bool updaterBootPending();
 void updaterBoot();
 void updaterStartBackground();
 const char* updaterReady();

@@ -473,6 +473,14 @@ static void checkAndInstall(bool forced) {
 
 static bool checkedThisBoot = false;
 
+bool updaterBootPending() {
+  Preferences p;
+  if (!p.begin("ventpuck", true)) return false;
+  bool pending = p.getBool("updateNow", false);
+  p.end();
+  return pending;
+}
+
 void updaterBoot() {
   if (!takeRequest()) return;
   checkedThisBoot = true;

@@ -183,6 +183,7 @@ static void handleState() {
   }
   JsonArray found = doc["networks"].to<JsonArray>();
   for (const FoundNetwork& n : networks) found.add(n.ssid);
+  doc["log"] = logFileSize();
   String body;
   serializeJson(doc, body);
   server->sendHeader("Cache-Control", "no-store");
@@ -227,6 +228,33 @@ static void handleRemove() {
   sendText(200, "Removed");
 }
 
+static void logProgress(size_t done, size_t total) {
+  static uint32_t shownAt = 0;
+  activeAt = millis();
+  if (millis() - shownAt < 250) return;
+  shownAt = millis();
+  lv_label_set_text_fmt(statusLbl, "Sending log: %u%%", (unsigned)((uint64_t)done * 100 / total));
+  displayLoop();
+}
+
+static void handleLog() {
+  activeAt = millis();
+  size_t total = logFileSize();
+  if (total == 0) {
+    sendText(404, "There's no log on the SD card.");
+    return;
+  }
+  server->sendHeader("Cache-Control", "no-store");
+  server->sendHeader("Content-Disposition", "attachment; filename=\"ventpuck.log\"");
+  server->setContentLength(total);
+  server->send(200, "application/octet-stream", "");
+  size_t sent = logCopyTo(server->client(), total, logProgress);
+  if (sent < total) server->client().stop();
+  activeAt = millis();
+  Log.printf("Wi-Fi setup: sent %u of %u log bytes\n", (unsigned)sent, (unsigned)total);
+  lv_label_set_text(statusLbl, sent == total ? "Log sent" : "Log not sent, try again");
+}
+
 static void handleFinish() {
   sendText(200, "Restarting");
   finished = true;
@@ -247,6 +275,7 @@ static void serve() {
   web.on("/state", HTTP_GET, handleState);
   web.on("/save", HTTP_POST, handleSave);
   web.on("/remove", HTTP_POST, handleRemove);
+  web.on("/log", HTTP_GET, handleLog);
   web.on("/finish", HTTP_POST, handleFinish);
   web.onNotFound(handleOther);
   web.begin();
@@ -278,6 +307,14 @@ static void serve() {
   web.stop();
   dns.stop();
   server = nullptr;
+}
+
+bool wifiSetupBootPending() {
+  Preferences p;
+  if (!p.begin("ventpuck", true)) return false;
+  bool pending = p.getBool("wifiSetup", false);
+  p.end();
+  return pending;
 }
 
 void wifiSetupBoot() {
