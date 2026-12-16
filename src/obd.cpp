@@ -44,6 +44,11 @@ static const int FAST_MAX_TIMEOUTS = 3;
 static bool fastLink = true;
 static int timeoutRun = 0;
 static uint32_t connectedAt = 0;
+static bool writeNoAck = true;
+static uint16_t loggedInterval = 0;
+static uint32_t replyCount = 0;
+static uint32_t replyMs = 0;
+static uint32_t rateStart = 0;
 
 struct Tracked {
   volatile float* value;
@@ -201,8 +206,27 @@ class LinkWatcher : public NimBLEClientCallbacks {
 static ScanWatcher scanWatcher;
 static LinkWatcher linkWatcher;
 
-static void logInterval() {
-  if (client && client->isConnected()) Log.printf("Bluetooth interval: %.2f ms\n", client->getConnInfo().getConnInterval() * 1.25f);
+static void logInterval(bool always) {
+  if (!client || !client->isConnected()) return;
+  uint16_t interval = client->getConnInfo().getConnInterval();
+  if (!interval || (!always && interval == loggedInterval)) return;
+  if (always || !loggedInterval) Log.printf("Bluetooth interval: %.2f ms\n", interval * 1.25f);
+  else Log.printf("Bluetooth interval: changed from %.2f to %.2f ms\n", loggedInterval * 1.25f, interval * 1.25f);
+  loggedInterval = interval;
+}
+
+static bool sendsNoAck() { return writeNoAck && txChar && txChar->canWriteNoResponse(); }
+
+static void useAck(const char* why) {
+  if (!writeNoAck) return;
+  writeNoAck = false;
+  Log.printf("Bluetooth: %s, waiting for acknowledgements until restart\n", why);
+}
+
+static void resetRate() {
+  replyCount = 0;
+  replyMs = 0;
+  rateStart = millis();
 }
 
 static void slowLink(const char* why) {
@@ -284,7 +308,7 @@ static bool connectAdapter() {
   Log.printf("Connected, MTU %u\n", client->getMTU());
 
   Log.printf("Secure connection: %s\n", client->secureConnection() ? "ok" : "not established");
-  logInterval();
+  logInterval(true);
 
   esp_task_wdt_reset();
   Log.println("Services:");
@@ -314,7 +338,7 @@ static bool connectAdapter() {
     slowLink("setting up the fast connection failed");
     return false;
   }
-  Log.println("Subscribed, link ready.\n");
+  Log.printf("Subscribed, link ready. Requests sent %s acknowledgement.\n\n", sendsNoAck() ? "without" : "with");
   return true;
 }
 
@@ -325,7 +349,13 @@ static bool bleWrite(const String& s) {
     size_t end = i + chunk;
     if (end > s.length()) end = s.length();
     String part = s.substring(i, end);
-    if (!txChar->writeValue((const uint8_t*)part.c_str(), part.length(), txChar->canWrite())) return false;
+    const uint8_t* data = (const uint8_t*)part.c_str();
+    if (sendsNoAck()) {
+      if (txChar->writeValue(data, part.length(), false)) continue;
+      if (!client->isConnected() || !txChar->canWrite()) return false;
+      useAck("sending without acknowledgement failed");
+    }
+    if (!txChar->writeValue(data, part.length(), txChar->canWrite())) return false;
   }
   return true;
 }
@@ -336,6 +366,7 @@ static String cmd(const String& c, uint32_t timeoutMs = 5000) {
     while (!gotPrompt && millis() - t0 < 300) delay(5);
   }
   rxClear();
+  uint32_t sentAt = millis();
   if (!client || !txChar || !bleWrite(c + "\r")) return "WRITE FAILED";
   uint32_t start = millis();
   while (!gotPrompt) {
@@ -347,7 +378,18 @@ static String cmd(const String& c, uint32_t timeoutMs = 5000) {
   bool ok = gotPrompt;
   lastTimedOut = !ok;
   timeoutRun = ok ? 0 : timeoutRun + 1;
-  if (timeoutRun >= FAST_MAX_TIMEOUTS) slowLink("the adapter stopped replying");
+  if (ok) {
+    replyCount++;
+    replyMs += millis() - sentAt;
+  }
+  if (timeoutRun >= FAST_MAX_TIMEOUTS) {
+    if (sendsNoAck() && txChar->canWrite()) {
+      useAck("the adapter stopped replying");
+      timeoutRun = 0;
+    } else {
+      slowLink("the adapter stopped replying");
+    }
+  }
   String r = rxTake();
   r.trim();
   r.replace("\r", "|");
@@ -466,6 +508,10 @@ static void initAdapter() {
   const char* init[] = {"ATZ", "ATE0", "ATL0", "ATS0", "ATH0", "ATSP0"};
   for (const char* c : init) {
     String r = cmd(c, c == init[0] ? 6000 : 3000);
+    if (c == init[0] && lastTimedOut && sendsNoAck() && txChar->canWrite()) {
+      useAck("no reply to the first request");
+      r = cmd(c, 6000);
+    }
     Log.printf("%s -> %s\n", c, r.c_str());
     if (c == init[0]) delay(300);
   }
@@ -929,10 +975,15 @@ static void pollNeeded() {
   if (!any) delay(30);
   if (millis() - lastLog > 1000) {
     lastLog = millis();
-    Log.printf("rpm %.0f speed %.0f coolant %.1f oil %.1f map %.1f baro %.1f batt %.2f load %.1f thr %.1f (raw %.1f) | want %02X/%02X | %ums\n",
+    uint32_t span = lastLog - rateStart;
+    float perSec = span ? replyCount * 1000.0f / span : 0.0f;
+    float avgMs = replyCount ? (float)replyMs / replyCount : 0.0f;
+    logInterval(false);
+    Log.printf("rpm %.0f speed %.0f coolant %.1f oil %.1f map %.1f baro %.1f batt %.2f load %.1f thr %.1f (raw %.1f) | want %02X/%02X | %ums | %.1f reads/s, avg %.0f ms\n",
                   (float)g_live.rpm, (float)g_live.speedKph, (float)g_live.coolantC, (float)g_live.oilC,
                   (float)g_live.mapKpa, (float)g_live.baroKpa, (float)g_live.batteryV, (float)g_live.loadPct,
-                  (float)g_live.throttlePct, thrRaw, (unsigned)mainMask, (unsigned)secMask, (unsigned)(millis() - t0));
+                  (float)g_live.throttlePct, thrRaw, (unsigned)mainMask, (unsigned)secMask, (unsigned)(millis() - t0), perSec, avgMs);
+    resetRate();
   }
 }
 
@@ -1086,7 +1137,8 @@ static void obdTask(void*) {
     lastTimedOut = false;
     initAdapter();
     probe();
-    logInterval();
+    logInterval(true);
+    resetRate();
     dropDtcCommand();
     g_live.state = OBD_LIVE;
 
@@ -1101,12 +1153,16 @@ static void obdTask(void*) {
         else pollNeeded();
       } else {
         delay(50);
+        resetRate();
       }
       if (!pauseActive) expireStale();
     }
     if (stopping) parkTask();
     Log.println("Disconnected, reconnecting...");
-    if (millis() - connectedAt < FAST_TRIAL_MS) slowLink("the fast connection dropped early");
+    if (millis() - connectedAt < FAST_TRIAL_MS) {
+      useAck("the connection dropped early");
+      slowLink("the fast connection dropped early");
+    }
     g_live.state = OBD_SEARCHING;
     dropDtcCommand();
     clearLive();

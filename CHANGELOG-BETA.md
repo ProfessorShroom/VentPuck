@@ -2,6 +2,12 @@
 
 Release notes for beta versions. Full releases are in [CHANGELOG.md](CHANGELOG.md).
 
+## 1.1.13.0b2
+
+### Changed
+- VentPuck no longer waits for the adapter to acknowledge each request before listening for the reply, on adapters that allow it, which may make readings update faster. If the adapter stops replying this way, VentPuck goes back to waiting until it's restarted.
+- The log now shows how many readings VentPuck gets each second, how long they take on average, and any change to the Bluetooth connection speed.
+
 ## 1.1.13.0b1
 
 ### Added
