@@ -2,6 +2,7 @@
 #pragma once
 #include <Arduino.h>
 #include "dtc.h"
+#include "adapterPick.h"
 
 enum ObdState : uint8_t { OBD_STARTING, OBD_SEARCHING, OBD_CONNECTED, OBD_LIVE };
 
@@ -50,3 +51,10 @@ void obdStart();
 void obdStop();
 void obdPause(bool pause);
 bool obdStopped();
+
+enum PickState : uint8_t { PICK_WAITING, PICK_SEARCHING, PICK_DONE };
+
+void obdPickSearch();
+void obdPickEnd();
+PickState obdPickState();
+const FoundList& obdPickFound();  // only read it while the state is PICK_DONE

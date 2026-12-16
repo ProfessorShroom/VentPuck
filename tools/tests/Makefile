@@ -1,10 +1,11 @@
 ROOT := ../..
 CXXFLAGS := -std=gnu++17 -Wall -Wextra -Werror -I$(ROOT)/src
 
-test: versionCompare_test dtc_test tempAlert_test
+test: versionCompare_test dtc_test tempAlert_test adapterPick_test
 	./versionCompare_test
 	./dtc_test
 	./tempAlert_test
+	./adapterPick_test
 
 versionCompare_test: versionCompare_test.cpp $(ROOT)/src/versionCompare.cpp
 	$(CXX) $(CXXFLAGS) -o $@ $^
@@ -15,7 +16,10 @@ dtc_test: dtc_test.cpp $(ROOT)/src/dtc.cpp
 tempAlert_test: tempAlert_test.cpp $(ROOT)/src/tempAlert.cpp
 	$(CXX) $(CXXFLAGS) -o $@ $^
 
+adapterPick_test: adapterPick_test.cpp $(ROOT)/src/adapterPick.cpp
+	$(CXX) $(CXXFLAGS) -o $@ $^
+
 clean:
-	rm -f versionCompare_test dtc_test tempAlert_test
+	rm -f versionCompare_test dtc_test tempAlert_test adapterPick_test
 
 .PHONY: test clean

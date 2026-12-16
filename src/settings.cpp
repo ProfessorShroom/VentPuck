@@ -84,7 +84,7 @@ static int parseWarning(const String& v, int def) {
 }
 
 static const char* SETTING_KEYS[] = {"update", "ssid", "password", "ssid2", "password2", "ssid3", "password3", "ssid4", "password4", "ssid5", "password5", "colour1", "colour2", "speed_unit", "boost_unit",
-                                     "temp_unit", "brightness", "flip_screen", "boot_animation", "boot_sound", "vehicle", "start_screen", "home_items", "dark_mode", "top_reading", "update_channel", "theme", "sd_log", "adapter_name", "oil_warning", "coolant_warning"};
+                                     "temp_unit", "brightness", "flip_screen", "boot_animation", "boot_sound", "vehicle", "start_screen", "home_items", "dark_mode", "top_reading", "update_channel", "theme", "sd_log", "adapter_name", "adapter_address", "oil_warning", "coolant_warning"};
 
 static bool wifiKey(const String& k, int* slot, bool* isPassword) {
   String rest;
@@ -143,7 +143,8 @@ static String iniValue(const char* key) {
   if (k == "oil_warning") return g_settings.oilWarning ? String(g_settings.oilWarning) : String("off");
   if (k == "coolant_warning") return g_settings.coolantWarning ? String(g_settings.coolantWarning) : String("off");
   if (k == "vehicle") return g_settings.vehicle;
-  if (k == "adapter_name") return g_settings.adapterName;
+  if (k == "adapter_name") return quoteIfNeeded(g_settings.adapterName);
+  if (k == "adapter_address") return g_settings.adapterAddress;
   if (k == "start_screen") return g_settings.startScreen;
   if (k == "home_items") {
     return g_settings.homeItems[0] + "," + g_settings.homeItems[1] + "," + g_settings.homeItems[2] + "," +
@@ -263,6 +264,9 @@ static void applyKey(String key, String val) {
     if (val == "generic" || val == "genericna" || val == "meganers3" || val == "clio4rs" || val == "megane4rs" || val == "bmwe8x" || val == "bmwe8xturbo") g_settings.vehicle = val;
   } else if (key == "adapter_name") {
     g_settings.adapterName = val;
+  } else if (key == "adapter_address") {
+    val.toLowerCase();
+    if (val.length() == 0 || val.length() == 17) g_settings.adapterAddress = val;
   } else if (key == "start_screen") {
     val.toLowerCase();
     if (val == "last" || val == "home" || val == "zerosixty" || val == "faults" || val == "temps" || metricKeyValid(val)) g_settings.startScreen = val;
@@ -301,7 +305,9 @@ static bool writeIni() {
   f.print("# Vehicle: meganers3 (Renault Megane RS Mk3), clio4rs (Renault Clio RS Mk4), megane4rs (Renault Megane RS Mk4) - all three add engine ECU readings such as oil temp, bmwe8x (BMW 1 Series E8x, standard OBD for now, no boost screen), bmwe8xturbo (BMW 135i / 1M, same as bmwe8x with the boost screen), generic (standard OBD only) or genericna (standard OBD, no boost screen)\n");
   f.printf("vehicle=%s\n\n", iniValue("vehicle").c_str());
   f.print("# Adapter: part of the OBD adapter's Bluetooth name (not case sensitive). With OBDLink, any other BLE OBD adapter is used if there isn't one. Leave it empty to use the first BLE OBD adapter it finds\n");
-  f.printf("adapter_name=%s\n\n", iniValue("adapter_name").c_str());
+  f.printf("adapter_name=%s\n", iniValue("adapter_name").c_str());
+  f.print("# Adapter address: set when you choose an adapter in the menu, and then only that one is used. Leave it empty to go by the name\n");
+  f.printf("adapter_address=%s\n\n", iniValue("adapter_address").c_str());
   f.print("# Updates (Wi-Fi is only used to check for updates). update_channel is release or beta, and beta builds may be unstable\n");
   f.printf("update=%s\n", iniValue("update").c_str());
   f.printf("update_channel=%s\n", iniValue("update_channel").c_str());

@@ -39,6 +39,12 @@ bool touchIdle() { return true; }
 void powerOff() {}
 void obdStop() {}
 bool obdStopped() { return true; }
+static PickState g_pickState = PICK_WAITING;
+static FoundList g_found = {};
+void obdPickSearch() { g_pickState = PICK_SEARCHING; }
+void obdPickEnd() {}
+PickState obdPickState() { return g_pickState; }
+const FoundList& obdPickFound() { return g_found; }
 void updaterRequestNow() {}
 void wifiSetupRequest() {}
 void updaterBoot() {}
@@ -54,6 +60,7 @@ LaunchState launchState() { return LAUNCH_IDLE; }
 float launchSeconds(uint32_t) { return 0.0f; }
 
 #include "../../src/tempAlert.cpp"
+#include "../../src/adapterPick.cpp"
 #include "../../src/ui.cpp"
 
 static std::vector<lv_color_t> g_fb(SCREEN * SCREEN);
@@ -156,6 +163,34 @@ int main(int argc, char** argv) {
     return 1;
   }
   printf("Saved %s\n", menuPath);
+
+  openPicker();
+  run(300);
+  foundAdd(g_found, {"OBDLink CX", "48:23:35:9b:8e:03", -69, true, true, true});
+  foundAdd(g_found, {"OBDII", "11:22:33:44:55:66", -88, true, true, false});
+  foundAdd(g_found, {"[TV] Samsung 7 Series (55)", "22:22:33:44:55:66", -60, false, true, false});
+  g_pickState = PICK_DONE;
+  run(300);
+  char pickPath[512];
+  snprintf(pickPath, sizeof pickPath, "%s/adapters.ppm", outDir);
+  if (!savePpm(pickPath)) {
+    fprintf(stderr, "Couldn't write %s\n", pickPath);
+    return 1;
+  }
+  printf("Saved %s\n", pickPath);
+  lv_event_send(lv_obj_get_child(pickObj, 2), LV_EVENT_CLICKED, nullptr);
+  run(300);
+  if (g_settings.adapterAddress != "48:23:35:9b:8e:03" || lv_obj_get_child_cnt(pickObj) != 0) {
+    fprintf(stderr, "Choosing an adapter didn't work\n");
+    return 1;
+  }
+  openPicker();
+  pickAutoPending = true;
+  run(300);
+  if (!adapterAutomatic() || lv_obj_get_child_cnt(pickObj) != 0) {
+    fprintf(stderr, "Choosing Automatic didn't work\n");
+    return 1;
+  }
   closeMenu();
 
   g_live.coolantC = 118;

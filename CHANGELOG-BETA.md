@@ -2,6 +2,18 @@
 
 Release notes for beta versions. Full releases are in [CHANGELOG.md](CHANGELOG.md).
 
+## 1.1.15.0b1
+
+### Added
+- **Adapter** in the menu, so you can choose your OBD adapter without editing `settings.ini`. It searches for adapters nearby, with the likely ones at the top. Once you've chosen one, VentPuck only connects to that one, even if another car nearby has an adapter with the same name. **Automatic** goes back to using any adapter, OBDLink first. The readings stop while the list is open, and it closes by itself if you don't touch it for a minute.
+- New `adapter_address` setting, which the menu fills in when you choose an adapter. Leave it empty to go by `adapter_name`.
+
+### Changed
+These two were in 1.1.13.0b2, but not in 1.1.13.0 or 1.1.14.0, as they need more testing.
+
+- VentPuck no longer waits for the adapter to acknowledge each request before listening for the reply, on adapters that allow it, which may make readings update faster. If the adapter stops replying this way, VentPuck goes back to waiting until it's restarted.
+- The log now shows how many readings VentPuck gets each second, how long they take on average, and any change to the Bluetooth connection speed.
+
 ## 1.1.13.0b2
 
 ### Changed

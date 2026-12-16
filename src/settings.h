@@ -26,6 +26,7 @@ struct Settings {
   String theme = "purple";
   String vehicle = "generic";
   String adapterName = "OBDLink";
+  String adapterAddress;  // empty = go by name
   String startScreen = "last";
   String homeItems[4] = {"oil", "coolant", "boost", "rpm"};
 };

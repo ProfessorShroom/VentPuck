@@ -6,6 +6,7 @@
 #include "sdlog.h"
 #include "settings.h"
 #include "dtc.h"
+#include "adapterPick.h"
 #include <Preferences.h>
 #include <math.h>
 #include <esp_task_wdt.h>
@@ -44,6 +45,11 @@ static const int FAST_MAX_TIMEOUTS = 3;
 static bool fastLink = true;
 static int timeoutRun = 0;
 static uint32_t connectedAt = 0;
+static bool writeNoAck = true;
+static uint16_t loggedInterval = 0;
+static uint32_t replyCount = 0;
+static uint32_t replyMs = 0;
+static uint32_t rateStart = 0;
 
 struct Tracked {
   volatile float* value;
@@ -175,10 +181,12 @@ static bool nameLooksLikeObd(const String& lowerName) {
 
 static const char* DEFAULT_ADAPTER = "obdlink";
 static const uint32_t OTHER_ADAPTER_MS = 2000;
+static const uint32_t PICK_SCAN_MS = 6000;
 
 enum AdapterRank : uint8_t { RANK_NONE, RANK_SERIAL, RANK_OBD_NAME, RANK_WANTED };
 
 static String want;
+static String wantAddress;
 static bool anyAdapter = false;
 static volatile bool scanFound = false;
 static volatile bool scanFoundOther = false;
@@ -197,7 +205,20 @@ static void rejectAdapter(const String& addr) {
   if (rejectedCount < REJECTED_MAX && !isRejected(addr)) rejected[rejectedCount++] = addr;
 }
 
+static const char* NO_ADDRESS = "00:00:00:00:00:00";
+
+static volatile bool stopping = false;
+static volatile bool pickRequested = false;
+static volatile bool pickSearch = false;
+static volatile PickState pickProgress = PICK_WAITING;
+static FoundList found = {};
+static String currentAddress;
+
 static AdapterRank adapterRank(const NimBLEAdvertisedDevice* d) {
+  if (wantAddress.length()) {
+    String addr = d->getAddress().toString().c_str();
+    return addr == wantAddress || addr == NO_ADDRESS ? RANK_WANTED : RANK_NONE;
+  }
   String name = d->getName().c_str();
   name.toLowerCase();
   if (want.length() && name.indexOf(want) >= 0) return RANK_WANTED;
@@ -227,8 +248,27 @@ class LinkWatcher : public NimBLEClientCallbacks {
 static ScanWatcher scanWatcher;
 static LinkWatcher linkWatcher;
 
-static void logInterval() {
-  if (client && client->isConnected()) Log.printf("Bluetooth interval: %.2f ms\n", client->getConnInfo().getConnInterval() * 1.25f);
+static void logInterval(bool always) {
+  if (!client || !client->isConnected()) return;
+  uint16_t interval = client->getConnInfo().getConnInterval();
+  if (!interval || (!always && interval == loggedInterval)) return;
+  if (always || !loggedInterval) Log.printf("Bluetooth interval: %.2f ms\n", interval * 1.25f);
+  else Log.printf("Bluetooth interval: changed from %.2f to %.2f ms\n", loggedInterval * 1.25f, interval * 1.25f);
+  loggedInterval = interval;
+}
+
+static bool sendsNoAck() { return writeNoAck && txChar && txChar->canWriteNoResponse(); }
+
+static void useAck(const char* why) {
+  if (!writeNoAck) return;
+  writeNoAck = false;
+  Log.printf("Bluetooth: %s, waiting for acknowledgements until restart\n", why);
+}
+
+static void resetRate() {
+  replyCount = 0;
+  replyMs = 0;
+  rateStart = millis();
 }
 
 static void slowLink(const char* why) {
@@ -258,21 +298,24 @@ static bool connectAdapter() {
   want = g_settings.adapterName;
   want.trim();
   want.toLowerCase();
-  anyAdapter = !want.length() || want == DEFAULT_ADAPTER;
-  if (want.length()) Log.printf("Scanning for an adapter named '%s'%s (up to 8 s)...\n", g_settings.adapterName.c_str(), anyAdapter ? ", or any other BLE OBD adapter" : "");
+  wantAddress = g_settings.adapterAddress;
+  anyAdapter = !wantAddress.length() && (!want.length() || want == DEFAULT_ADAPTER);
+  if (wantAddress.length()) Log.printf("Scanning for the chosen adapter, '%s' [%s] (up to 8 s)...\n", g_settings.adapterName.c_str(), wantAddress.c_str());
+  else if (want.length()) Log.printf("Scanning for an adapter named '%s'%s (up to 8 s)...\n", g_settings.adapterName.c_str(), anyAdapter ? ", or any other BLE OBD adapter" : "");
   else Log.println("Scanning for any BLE OBD adapter (up to 8 s)...");
   scanFound = false;
   scanFoundOther = false;
   uint32_t otherAt = 0;
   uint32_t scanStart = millis();
   if (scan->start(8000, false)) {
-    while (!scanFound && scan->isScanning()) {
+    while (!scanFound && scan->isScanning() && !pickRequested) {
       if (scanFoundOther && !otherAt) otherAt = millis();
       if (otherAt && millis() - otherAt >= OTHER_ADAPTER_MS) break;
       delay(20);
     }
     scan->stop();
   }
+  if (pickRequested) return false;
   Log.printf("Scan took %u ms\n", (unsigned)(millis() - scanStart));
   NimBLEScanResults results = scan->getResults();
   esp_task_wdt_reset();
@@ -300,7 +343,7 @@ static bool connectAdapter() {
   String targetAddr = target->getAddress().toString().c_str();
   bool guessed = best != RANK_WANTED;
   if (guessed) Log.println("Trying the most likely adapter");
-  if (targetAddr == "00:00:00:00:00:00") {
+  if (targetAddr == NO_ADDRESS) {
     Log.printf("Adapter address resolves to zero (stored bonds: %d), clearing bonds\n", NimBLEDevice::getNumBonds());
     NimBLEDevice::deleteAllBonds();
     return false;
@@ -336,7 +379,7 @@ static bool connectAdapter() {
   Log.printf("Connected, MTU %u\n", client->getMTU());
 
   Log.printf("Secure connection: %s\n", client->secureConnection() ? "ok" : "not established");
-  logInterval();
+  logInterval(true);
 
   esp_task_wdt_reset();
   Log.println("Services:");
@@ -380,8 +423,85 @@ static bool connectAdapter() {
     client->disconnect();
     return false;
   }
-  Log.println("Subscribed, link ready.\n");
+  Log.printf("Subscribed, link ready. Requests sent %s acknowledgement.\n\n", sendsNoAck() ? "without" : "with");
+  currentAddress = targetAddr;
   return true;
+}
+
+static bool pickScan() {
+  NimBLEScan* scan = NimBLEDevice::getScan();
+  scan->setActiveScan(true);
+  scan->setScanCallbacks(nullptr);
+  if (!scan->start(PICK_SCAN_MS, false)) return true;
+  while (scan->isScanning()) {
+    if (!pickRequested || pauseRequested || stopping) {
+      scan->stop();
+      scan->clearResults();
+      return false;
+    }
+    esp_task_wdt_reset();
+    delay(50);
+  }
+  bool lostBond = false;
+  found.count = 0;
+  NimBLEScanResults results = scan->getResults();
+  for (int i = 0; i < results.getCount(); i++) {
+    const NimBLEAdvertisedDevice* d = results.getDevice(i);
+    FoundAdapter a = {};
+    foundCleanName(d->getName().c_str(), a.name, sizeof a.name);
+    snprintf(a.address, sizeof a.address, "%s", d->getAddress().toString().c_str());
+    if (strcmp(a.address, NO_ADDRESS) == 0) {
+      lostBond = true;
+      continue;
+    }
+    String lowerName = a.name;
+    lowerName.toLowerCase();
+    a.rssi = d->getRSSI();
+    a.likely = nameLooksLikeObd(lowerName) || advertisesSerial(d);
+    a.fixedAddress = d->getAddress().isPublic() || d->getAddress().isStatic();
+    a.current = currentAddress == a.address;
+    foundAdd(found, a);
+  }
+  scan->clearResults();
+  if (lostBond) {
+    Log.println("An adapter's address resolves to zero, clearing bonds");
+    NimBLEDevice::deleteAllBonds();
+  }
+  Log.printf("Adapter menu: found %d\n", found.count);
+  for (int i = 0; i < found.count; i++) {
+    const FoundAdapter& a = found.items[i];
+    Log.printf("  %s [%s] RSSI %d%s%s\n", foundLabel(a), a.address, a.rssi, a.likely ? " likely" : "", a.current ? " current" : "");
+  }
+  return !lostBond;
+}
+
+static void pickLoop() {
+  Log.println("Adapter menu: open");
+  while (pickRequested && !stopping) {
+    esp_task_wdt_reset();
+    if (pauseRequested) {
+      pauseActive = true;
+      delay(100);
+      continue;
+    }
+    if (pickSearch) {
+      pickProgress = PICK_SEARCHING;
+      pickSearch = false;
+      bool ok = pickScan();
+      if (!ok && pickRequested && !pauseRequested) {
+        pickScan();
+        ok = !pauseRequested;
+      }
+      if (ok) pickProgress = PICK_DONE;
+      else if (pickRequested) pickSearch = true;
+    }
+    delay(50);
+  }
+  rejectedCount = 0;
+  timeoutRun = 0;
+  fastLink = true;
+  writeNoAck = true;
+  Log.println("Adapter menu: closed");
 }
 
 static bool bleWrite(const String& s) {
@@ -391,7 +511,13 @@ static bool bleWrite(const String& s) {
     size_t end = i + chunk;
     if (end > s.length()) end = s.length();
     String part = s.substring(i, end);
-    if (!txChar->writeValue((const uint8_t*)part.c_str(), part.length(), txChar->canWrite())) return false;
+    const uint8_t* data = (const uint8_t*)part.c_str();
+    if (sendsNoAck()) {
+      if (txChar->writeValue(data, part.length(), false)) continue;
+      if (!client->isConnected() || !txChar->canWrite()) return false;
+      useAck("sending without acknowledgement failed");
+    }
+    if (!txChar->writeValue(data, part.length(), txChar->canWrite())) return false;
   }
   return true;
 }
@@ -402,6 +528,7 @@ static String cmd(const String& c, uint32_t timeoutMs = 5000) {
     while (!gotPrompt && millis() - t0 < 300) delay(5);
   }
   rxClear();
+  uint32_t sentAt = millis();
   if (!client || !txChar || !bleWrite(c + "\r")) return "WRITE FAILED";
   uint32_t start = millis();
   while (!gotPrompt) {
@@ -413,7 +540,18 @@ static String cmd(const String& c, uint32_t timeoutMs = 5000) {
   bool ok = gotPrompt;
   lastTimedOut = !ok;
   timeoutRun = ok ? 0 : timeoutRun + 1;
-  if (timeoutRun >= FAST_MAX_TIMEOUTS) slowLink("the adapter stopped replying");
+  if (ok) {
+    replyCount++;
+    replyMs += millis() - sentAt;
+  }
+  if (timeoutRun >= FAST_MAX_TIMEOUTS) {
+    if (sendsNoAck() && txChar->canWrite()) {
+      useAck("the adapter stopped replying");
+      timeoutRun = 0;
+    } else {
+      slowLink("the adapter stopped replying");
+    }
+  }
   String r = rxTake();
   r.trim();
   r.replace("\r", "|");
@@ -532,6 +670,10 @@ static void initAdapter() {
   const char* init[] = {"ATZ", "ATE0", "ATL0", "ATS0", "ATH0", "ATSP0"};
   for (const char* c : init) {
     String r = cmd(c, c == init[0] ? 6000 : 3000);
+    if (c == init[0] && lastTimedOut && sendsNoAck() && txChar->canWrite()) {
+      useAck("no reply to the first request");
+      r = cmd(c, 6000);
+    }
     Log.printf("%s -> %s\n", c, r.c_str());
     if (c == init[0]) delay(300);
   }
@@ -995,10 +1137,15 @@ static void pollNeeded() {
   if (!any) delay(30);
   if (millis() - lastLog > 1000) {
     lastLog = millis();
-    Log.printf("rpm %.0f speed %.0f coolant %.1f oil %.1f map %.1f baro %.1f batt %.2f load %.1f thr %.1f (raw %.1f) | want %02X/%02X | %ums\n",
+    uint32_t span = lastLog - rateStart;
+    float perSec = span ? replyCount * 1000.0f / span : 0.0f;
+    float avgMs = replyCount ? (float)replyMs / replyCount : 0.0f;
+    logInterval(false);
+    Log.printf("rpm %.0f speed %.0f coolant %.1f oil %.1f map %.1f baro %.1f batt %.2f load %.1f thr %.1f (raw %.1f) | want %02X/%02X | %ums | %.1f reads/s, avg %.0f ms\n",
                   (float)g_live.rpm, (float)g_live.speedKph, (float)g_live.coolantC, (float)g_live.oilC,
                   (float)g_live.mapKpa, (float)g_live.baroKpa, (float)g_live.batteryV, (float)g_live.loadPct,
-                  (float)g_live.throttlePct, thrRaw, (unsigned)mainMask, (unsigned)secMask, (unsigned)(millis() - t0));
+                  (float)g_live.throttlePct, thrRaw, (unsigned)mainMask, (unsigned)secMask, (unsigned)(millis() - t0), perSec, avgMs);
+    resetRate();
   }
 }
 
@@ -1092,16 +1239,18 @@ LiveData g_live;
 WantData g_want;
 DtcStatus g_dtc;
 
-static volatile bool stopping = false;
 static volatile bool stopped = false;
+
+static void disconnectClient() {
+  if (!client || !client->isConnected()) return;
+  client->disconnect();
+  uint32_t t0 = millis();
+  while (client->isConnected() && millis() - t0 < 1000) delay(10);
+}
 
 static void parkTask() {
   esp_task_wdt_delete(nullptr);
-  if (client && client->isConnected()) {
-    client->disconnect();
-    uint32_t t0 = millis();
-    while (client->isConnected() && millis() - t0 < 1000) delay(10);
-  }
+  disconnectClient();
   stopped = true;
   for (;;) vTaskSuspend(nullptr);
 }
@@ -1131,6 +1280,10 @@ static void obdTask(void*) {
     for (;;) {
       esp_task_wdt_reset();
       if (stopping) parkTask();
+      if (pickRequested) {
+        pickLoop();
+        continue;
+      }
       if (pauseRequested) {
         if (!pauseActive) {
           NimBLEDevice::getScan()->clearResults();
@@ -1143,8 +1296,9 @@ static void obdTask(void*) {
       if (connectAdapter()) break;
       esp_task_wdt_reset();
       if (stopping) parkTask();
+      if (pickRequested) continue;
       Log.println("Retrying in 3 s...\n");
-      for (int i = 0; i < 30 && !pauseRequested; i++) delay(100);
+      for (int i = 0; i < 30 && !pauseRequested && !pickRequested; i++) delay(100);
     }
     esp_task_wdt_reset();
     if (stopping) parkTask();
@@ -1152,11 +1306,12 @@ static void obdTask(void*) {
     lastTimedOut = false;
     initAdapter();
     probe();
-    logInterval();
+    logInterval(true);
+    resetRate();
     dropDtcCommand();
     g_live.state = OBD_LIVE;
 
-    while (!stopping && client && client->isConnected()) {
+    while (!stopping && !pickRequested && client && client->isConnected()) {
       esp_task_wdt_reset();
       handleSerial();
       handleDtcCommand();
@@ -1167,12 +1322,20 @@ static void obdTask(void*) {
         else pollNeeded();
       } else {
         delay(50);
+        resetRate();
       }
       if (!pauseActive) expireStale();
     }
     if (stopping) parkTask();
-    Log.println("Disconnected, reconnecting...");
-    if (millis() - connectedAt < FAST_TRIAL_MS) slowLink("the fast connection dropped early");
+    if (pickRequested) {
+      disconnectClient();
+    } else {
+      Log.println("Disconnected, reconnecting...");
+      if (millis() - connectedAt < FAST_TRIAL_MS) {
+        useAck("the connection dropped early");
+        slowLink("the fast connection dropped early");
+      }
+    }
     g_live.state = OBD_SEARCHING;
     dropDtcCommand();
     clearLive();
@@ -1181,6 +1344,17 @@ static void obdTask(void*) {
 }
 
 void obdStop() { stopping = true; }
+
+void obdPickSearch() {
+  pickSearch = true;
+  pickRequested = true;
+}
+
+void obdPickEnd() { pickRequested = false; }
+
+PickState obdPickState() { return pickSearch ? PICK_WAITING : pickProgress; }
+
+const FoundList& obdPickFound() { return found; }
 
 void obdPause(bool pause) {
   pauseRequested = pause;

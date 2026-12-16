@@ -30,8 +30,8 @@ static const int LOAD_PAGE = 7;
 static const int RUN_PAGE = 8;
 static const int FAULT_PAGE = 9;
 static const int HOME_SLOTS = 4;
-static const int MENU_ROWS = 26;
-static const int MENU_ORDER[MENU_ROWS] = {0, 1, 2, 3, 4, 23, 24, 5, 19, 20, 6, 7, 8, 9, 10, 11, 17, 12, 13, 25, 22, 14, 15, 18, 21, 16};
+static const int MENU_ROWS = 27;
+static const int MENU_ORDER[MENU_ROWS] = {0, 1, 26, 2, 3, 4, 23, 24, 5, 19, 20, 6, 7, 8, 9, 10, 11, 17, 12, 13, 25, 22, 14, 15, 18, 21, 16};
 
 struct MetricDef {
   const char* key;
@@ -113,6 +113,7 @@ static lv_obj_t* stripOilVal;
 static lv_obj_t* stripCoolIcon;
 static lv_obj_t* stripCoolVal;
 static lv_obj_t* menuObj;
+static lv_obj_t* pickObj = nullptr;
 static lv_obj_t* runTitle;
 static lv_obj_t* runValue;
 static lv_obj_t* runStatus;
@@ -864,6 +865,10 @@ static const char* vehicleLabel() {
   return "Generic Boost";
 }
 
+static bool adapterAutomatic() {
+  return !g_settings.adapterAddress.length() && (!g_settings.adapterName.length() || g_settings.adapterName.equalsIgnoreCase("OBDLink"));
+}
+
 static void menuText(int id, char* out, size_t n) {
   char tmp[24];
   switch (id) {
@@ -873,6 +878,11 @@ static void menuText(int id, char* out, size_t n) {
     case 1:
       snprintf(tmp, sizeof tmp, "%s", vehicleLabel());
       snprintf(out, n, "Car: %s", tmp);
+      break;
+    case 26:
+      if (adapterAutomatic()) snprintf(tmp, sizeof tmp, "Automatic");
+      else snprintf(tmp, sizeof tmp, "%s", g_settings.adapterName.length() ? g_settings.adapterName.c_str() : g_settings.adapterAddress.c_str());
+      snprintf(out, n, "Adapter: %s", tmp);
       break;
     case 2:
       snprintf(out, n, "Speed: %s", g_settings.speedUnit == "mph" ? "mph" : "km/h");
@@ -1021,6 +1031,8 @@ static void closeMenu() {
   }
 }
 
+static lv_obj_t* makeButton(lv_obj_t* parent, int x, int y, int w, int h, uint32_t colour);
+
 static void fillGradient(uint32_t outerHex, uint32_t centreHex) {
   static uint32_t filledOuter = 0xFFFFFFFF, filledCentre = 0xFFFFFFFF;
   if (!gradBuf || (outerHex == filledOuter && centreHex == filledCentre)) return;
@@ -1053,6 +1065,7 @@ static void applyTheme() {
     }
   }
   if (menuObj) lv_obj_set_style_bg_color(menuObj, lv_color_hex(t.menuBg), 0);
+  if (pickObj) lv_obj_set_style_bg_color(pickObj, lv_color_hex(t.menuBg), 0);
   applyThemeStyles();
 }
 
@@ -1163,6 +1176,133 @@ static void startShutdown() {
   lv_timer_create(shutdownCb, 30, nullptr);
 }
 
+static const int PICK_AUTOMATIC = -1;
+static const int PICK_AGAIN = -2;
+static const int PICK_CANCEL = -3;
+static const uint32_t PICK_TICK_MS = 100;
+static const uint32_t PICK_IDLE_MS = 60000;
+static lv_timer_t* pickTimer = nullptr;
+static int pickShown = -1;
+static bool pickAutoPending = false;
+static bool pickClosed = false;
+
+static void closePicker() {
+  obdPickEnd();
+  pickClosed = true;
+  lv_obj_add_flag(pickObj, LV_OBJ_FLAG_HIDDEN);
+  char buf[48];
+  menuText(26, buf, sizeof buf);
+  lv_label_set_text(menuLabel[26], buf);
+}
+
+static void chooseAdapter(const String& name, const String& address) {
+  g_settings.adapterName = name;
+  g_settings.adapterAddress = address;
+  Log.printf("Adapter chosen: '%s' [%s]\n", name.c_str(), address.length() ? address.c_str() : "by name");
+  settingsSave();
+  closePicker();
+}
+
+static void pickClick(lv_event_t* e) {
+  if (pickClosed) return;
+  int id = (int)(intptr_t)lv_event_get_user_data(e);
+  if (id == PICK_CANCEL) {
+    closePicker();
+  } else if (id == PICK_AUTOMATIC) {
+    pickAutoPending = true;
+  } else if (id == PICK_AGAIN) {
+    obdPickSearch();
+  } else if (obdPickState() == PICK_DONE && id < obdPickFound().count) {
+    const FoundAdapter& a = obdPickFound().items[id];
+    chooseAdapter(a.name, a.fixedAddress ? a.address : "");
+  }
+}
+
+static lv_obj_t* pickText(const char* text, const lv_font_t* font, uint32_t colour) {
+  lv_obj_t* l = lv_label_create(pickObj);
+  lv_obj_set_width(l, 320);
+  lv_obj_set_style_text_font(l, font, 0);
+  lv_obj_set_style_text_color(l, lv_color_hex(colour), 0);
+  lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+  lv_label_set_text(l, text);
+  return l;
+}
+
+static void pickRow(const char* text, const char* detail, int id) {
+  lv_obj_t* b = makeButton(pickObj, 0, 0, 340, 58, id == PICK_CANCEL ? 0x5A1FE0 : 0x2A0A78);
+  lv_obj_add_event_cb(b, pickClick, LV_EVENT_CLICKED, (void*)(intptr_t)id);
+  lv_obj_t* l = lv_label_create(b);
+  lv_obj_set_style_text_font(l, &lv_font_montserrat_20, 0);
+  lv_obj_set_style_text_color(l, lv_color_hex(0xFFFFFF), 0);
+  lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+  lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+  lv_obj_set_size(l, 290, 24);
+  lv_label_set_text(l, text);
+  lv_obj_align(l, LV_ALIGN_CENTER, 0, detail ? -9 : 0);
+  if (!detail) return;
+  lv_obj_t* d = lv_label_create(b);
+  lv_obj_set_style_text_font(d, &lv_font_montserrat_14, 0);
+  lv_obj_set_style_text_color(d, lv_color_hex(0xFFFFFF), 0);
+  lv_obj_set_style_text_opa(d, LV_OPA_70, 0);
+  lv_label_set_text(d, detail);
+  lv_obj_align(d, LV_ALIGN_CENTER, 0, 13);
+}
+
+static void buildPickRows(PickState state) {
+  lv_obj_clean(pickObj);
+  pickText("OBD ADAPTER", &lv_font_montserrat_28, 0xFFFFFF);
+  const FoundList& list = obdPickFound();
+  const char* status = "Getting ready...";
+  if (state == PICK_SEARCHING) status = "Searching...";
+  else if (state == PICK_DONE) status = list.count ? "Tap yours to use it" : "Nothing found. Is it plugged in, with the ignition on?";
+  pickText(status, &lv_font_montserrat_20, 0xFFFFFF);
+  if (state == PICK_DONE) {
+    for (int i = 0; i < list.count; i++) {
+      const FoundAdapter& a = list.items[i];
+      char detail[48];
+      snprintf(detail, sizeof detail, "%s%s", foundSignal(a.rssi), a.current ? ", last used" : "");
+      pickRow(foundLabel(a), detail, i);
+    }
+  }
+  pickRow("Automatic", "Uses any adapter, OBDLink first", PICK_AUTOMATIC);
+  if (state == PICK_DONE) pickRow("Search again", nullptr, PICK_AGAIN);
+  pickRow("Cancel", nullptr, PICK_CANCEL);
+  lv_obj_scroll_to_y(pickObj, 0, LV_ANIM_OFF);
+}
+
+static void pickCb(lv_timer_t* t) {
+  if (pickClosed) {
+    lv_obj_clean(pickObj);
+    pickTimer = nullptr;
+    lv_timer_del(t);
+    return;
+  }
+  PickState state = obdPickState();
+  if (pickAutoPending && state != PICK_WAITING) {
+    chooseAdapter("OBDLink", "");
+    return;
+  }
+  if (lv_disp_get_inactive_time(nullptr) > PICK_IDLE_MS) {
+    Log.println("Adapter menu: closing, not touched for a minute");
+    closePicker();
+    return;
+  }
+  if (state != pickShown) {
+    pickShown = state;
+    buildPickRows(state);
+  }
+}
+
+static void openPicker() {
+  pickClosed = false;
+  pickAutoPending = false;
+  obdPickSearch();
+  pickShown = obdPickState();
+  buildPickRows((PickState)pickShown);
+  lv_obj_clear_flag(pickObj, LV_OBJ_FLAG_HIDDEN);
+  if (!pickTimer) pickTimer = lv_timer_create(pickCb, PICK_TICK_MS, nullptr);
+}
+
 template <size_t N>
 static int nextStep(const int (&steps)[N], int current) {
   for (int step : steps) {
@@ -1186,6 +1326,10 @@ static void menuClick(lv_event_t* e) {
   if (id == 14) {
     if (g_settings.updateChannel == "beta") setChannel("release");
     else lv_obj_clear_flag(betaModal, LV_OBJ_FLAG_HIDDEN);
+    return;
+  }
+  if (id == 26) {
+    openPicker();
     return;
   }
   if (id == 25) {
@@ -1587,20 +1731,25 @@ static void buildChrome(lv_obj_t* scr) {
   }
 }
 
+static lv_obj_t* makeMenuPanel(lv_obj_t* scr) {
+  lv_obj_t* o = lv_obj_create(scr);
+  lv_obj_remove_style_all(o);
+  lv_obj_set_size(o, SCREEN, SCREEN);
+  lv_obj_set_pos(o, 0, 0);
+  lv_obj_set_style_bg_color(o, lv_color_hex(0x0D0620), 0);
+  lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+  lv_obj_set_flex_flow(o, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_flex_align(o, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_top(o, 90, 0);
+  lv_obj_set_style_pad_bottom(o, 90, 0);
+  lv_obj_set_style_pad_row(o, 12, 0);
+  lv_obj_set_scroll_dir(o, LV_DIR_VER);
+  lv_obj_set_scrollbar_mode(o, LV_SCROLLBAR_MODE_OFF);
+  return o;
+}
+
 static void buildMenu(lv_obj_t* scr) {
-  menuObj = lv_obj_create(scr);
-  lv_obj_remove_style_all(menuObj);
-  lv_obj_set_size(menuObj, SCREEN, SCREEN);
-  lv_obj_set_pos(menuObj, 0, 0);
-  lv_obj_set_style_bg_color(menuObj, lv_color_hex(0x0D0620), 0);
-  lv_obj_set_style_bg_opa(menuObj, LV_OPA_COVER, 0);
-  lv_obj_set_flex_flow(menuObj, LV_FLEX_FLOW_COLUMN);
-  lv_obj_set_flex_align(menuObj, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_top(menuObj, 90, 0);
-  lv_obj_set_style_pad_bottom(menuObj, 90, 0);
-  lv_obj_set_style_pad_row(menuObj, 12, 0);
-  lv_obj_set_scroll_dir(menuObj, LV_DIR_VER);
-  lv_obj_set_scrollbar_mode(menuObj, LV_SCROLLBAR_MODE_OFF);
+  menuObj = makeMenuPanel(scr);
   for (int row = 0; row < MENU_ROWS; row++) {
     int i = MENU_ORDER[row];
     lv_obj_t* b = lv_btn_create(menuObj);
@@ -1621,6 +1770,8 @@ static void buildMenu(lv_obj_t* scr) {
   }
   refreshMenu();
   lv_obj_add_flag(menuObj, LV_OBJ_FLAG_HIDDEN);
+  pickObj = makeMenuPanel(scr);
+  lv_obj_add_flag(pickObj, LV_OBJ_FLAG_HIDDEN);
   buildBetaModal(scr);
 }
 
