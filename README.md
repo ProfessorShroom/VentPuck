@@ -75,7 +75,7 @@ Colour mode:
 | Megane 3 RS | Renault Megane 3 RS (X95) | Standard OBD2 readings plus oil temperature, boost, battery voltage and barometric pressure from the engine ECU. |
 | Megane 4 RS | Renault Megane 4 RS (XFB) | Same requests as the Megane 3 RS: oil temperature, boost, battery voltage and barometric pressure from the engine ECU. Untested so far. |
 | Clio 4 RS | Renault Clio 4 RS (X98) | Same requests as the Megane 3 RS: oil temperature, boost, battery voltage and barometric pressure from the engine ECU. Untested so far. |
-| BMW E8x | BMW 1 Series E8x (E81 / E82 / E87 / E88) | Standard OBD2 readings plus an experimental oil temperature request to the engine computer, still being tested. No boost screen. If yours connects over KWP instead of CAN, use the beta, because on 1.1.14.0 only the voltage works. There's no oil temperature over KWP yet. |
+| BMW E8x | BMW 1 Series E8x (E81 / E82 / E87 / E88) | Standard OBD2 readings plus an experimental oil temperature request to the engine computer, still being tested. No boost screen. If yours connects over KWP instead of CAN, use the beta, because on 1.1.14.0 only the voltage works. **(beta)** Oil temperature over KWP is a best guess and hasn't been checked against a known reading, so don't rely on it yet. |
 | BMW E8x 135i/1M | BMW 135i and 1M (E82 / E88) | Same as BMW E8x, with the boost screen. |
 | Generic Boost | Any turbo or supercharged car with OBD2 | Standard OBD2 readings only, so some screens such as oil temperature may show nothing. |
 | Generic NA | Any naturally aspirated cars with OBD2 | Same as Generic Boost, without the boost screen. |

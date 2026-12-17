@@ -2,6 +2,11 @@
 
 Release notes for beta versions. Full releases are in [CHANGELOG.md](CHANGELOG.md).
 
+## 1.1.15.0b8
+
+### Added
+- Oil temperature on the **BMW E8x** setting when the car connects over KWP, such as an E82 1 Series. **This is still a best guess:** the value behaves like oil temperature in two engine scans, but hasn't been checked against a known reading, so don't rely on it or its warning yet. It's read every 5 seconds. If asking for it stops the normal readings, VentPuck turns it off and carries on without it.
+
 ## 1.1.15.0b7
 
 ### Changed

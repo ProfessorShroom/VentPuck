@@ -34,6 +34,7 @@ static bool renaultVolt = false;
 static bool boostAbsolute = true;
 static float renaultBaroMbar = NAN;
 static bool bmwOil = false;
+static bool bmwKwpOil = false;
 static int bmwVariant = 0;
 static int bmwFormula = 0;
 
@@ -80,6 +81,7 @@ static void tryPairingAgain(const String& addr) {
 }
 static bool carAnswered = false;
 static bool canBus = false;
+static bool kwpBus = false;
 static bool canRefused = false;
 static uint32_t carCheckedAt = 0;
 static const uint32_t CAR_CHECK_MS = 5000;
@@ -871,7 +873,64 @@ static void bmwDecode(const uint8_t* d, int n, float* a, float* b) {
 
 static bool bmwPlausible(float t) { return t > -40.0f && t < 200.0f; }
 
+static bool kwpRestore() {
+  for (int i = 0; i < 2; i++) {
+    if (cmd("ATSHC133F1", 2000).indexOf("OK") >= 0) return true;
+  }
+  return false;
+}
+
+static void kwpOilOff(const char* why) {
+  Log.printf("BMW oil over KWP: %s, turning it off and restarting the adapter\n", why);
+  bmwOil = false;
+  bmwKwpOil = false;
+  initAdapter();
+  Log.printf("0100 -> %s\n", cmd("0100", 10000).c_str());
+}
+
+static bool kwpReadOil(float& out, String* replyOut) {
+  String r = cmd("ATSH8112F1", 2000);
+  if (r.indexOf("OK") >= 0) r = cmd("21561", 2000);
+  if (replyOut) *replyOut = r;
+  return ecuKwpOil(r.c_str(), out);
+}
+
+static void probeKwpOil() {
+  if (g_settings.vehicle != "bmwe8x" || !kwpBus) {
+    Log.println("  Skipped, the car isn't connected over CAN");
+    return;
+  }
+  Log.println("  Not CAN, trying 21 56 over KWP (probably oil temperature, not confirmed)");
+  float v = NAN;
+  bool ok = false;
+  for (int i = 0; i < 2 && !ok; i++) {
+    String reply;
+    ok = kwpReadOil(v, &reply);
+    Log.printf("  2156 -> %s\n", reply.c_str());
+  }
+  bool restored = kwpRestore();
+  String check = cmd("0100", 5000);
+  Log.printf("  normal readings after it: 0100 -> %s\n", check.c_str());
+  if (!restored || check.indexOf("4100") < 0) {
+    kwpOilOff("normal readings stopped");
+    return;
+  }
+  if (!ok) {
+    Log.println("  No usable reply, oil temperature stays unavailable");
+    return;
+  }
+  Log.printf("  using it as oil temperature: %.1f C\n", v);
+  bmwOil = true;
+  bmwKwpOil = true;
+  put(g_live.oilC, v);
+}
+
 static bool bmwReadOil(float& out) {
+  if (bmwKwpOil) {
+    bool read = kwpReadOil(out, nullptr);
+    if (!kwpRestore() && client->isConnected()) kwpOilOff("couldn't go back to normal readings");
+    return read;
+  }
   uint8_t d[4];
   int n = 0;
   String reply;
@@ -887,12 +946,13 @@ static bool bmwReadOil(float& out) {
 static void probeBmw() {
   Log.println("\n--- BMW engine ECU request (22 4402 to the DME at 0x12) ---");
   bmwOil = false;
+  bmwKwpOil = false;
   if (worked[0x5C]) {
     Log.println("  Standard PID 5C already works, so no BMW request is needed");
     return;
   }
   if (!canBus) {
-    Log.println("  Skipped, the car isn't connected over CAN");
+    probeKwpOil();
     return;
   }
   const char* names[] = {"raw frame, reply filter 612", "raw frame, no reply filter", "extended addressing 12"};
@@ -927,7 +987,7 @@ static void printSummary() {
   summaryLine("Speed", worked[0x0D], "PID 0D");
   summaryLine("Coolant", worked[0x05], "PID 05");
   summaryLine("Oil temp", worked[0x5C] || renaultOil || bmwOil,
-              worked[0x5C] ? "PID 5C" : (renaultOil ? "Renault request 22 2007" : (bmwOil ? "BMW request 22 4402" : "not available")));
+              worked[0x5C] ? "PID 5C" : (renaultOil ? "Renault request 22 2007" : (bmwKwpOil ? "BMW request 21 56 over KWP, not confirmed" : bmwOil ? "BMW request 22 4402" : "not available")));
   summaryLine("Boost", worked[0x0B] || renaultBoost,
               renaultBoost ? "Renault boost pressure 22 2401"
                            : (worked[0x33] ? "MAP 0B minus baro 33"
@@ -974,6 +1034,7 @@ static void probe() {
   Log.printf("0100 warm-up -> %s\n", warmUp.c_str());
   String protocol = cmd("ATDP", 3000);
   canBus = protocol.indexOf("CAN") >= 0;
+  kwpBus = protocol.indexOf("14230") >= 0;
   Log.printf("ATDP -> %s\n", protocol.c_str());
   if (isBmw() && !canBus && !canRefused && warmUp.indexOf("4100") >= 0) tryCan();
 

@@ -49,3 +49,12 @@ EcuReply ecuScanReply(const char* request, const char* reply) {
   }
   return ECU_OTHER;
 }
+
+bool ecuKwpOil(const char* reply, float& celsius) {
+  const char* at = strstr(reply, "6156");
+  unsigned raw = 0;
+  if (!at || !isxdigit((unsigned char)at[4]) || !isxdigit((unsigned char)at[5])) return false;
+  if (sscanf(at + 4, "%2x", &raw) != 1 || raw == 0x00 || raw == 0xFF) return false;
+  celsius = raw * 0.75f - 48.0f;
+  return true;
+}

@@ -22,7 +22,27 @@ static void expectRequest(int block, int id, const char* want) {
   }
 }
 
+static void expectOil(const char* reply, bool want, float celsius) {
+  float got = 0.0f;
+  bool ok = ecuKwpOil(reply, got);
+  if (ok != want || (ok && got != celsius)) {
+    printf("FAIL oil \"%s\": got %d %.2f, expected %d %.2f\n", reply, ok, got, want, celsius);
+    failures++;
+  }
+}
+
 int main() {
+  expectOil("61566E", true, 34.5f);
+  expectOil("61566F", true, 35.25f);
+  expectOil("BUS INIT: OK|6156BC", true, 93.0f);
+  expectOil("615600", false, 0.0f);
+  expectOil("6156FF", false, 0.0f);
+  expectOil("6156", false, 0.0f);
+  expectOil("61556A", false, 0.0f);
+  expectOil("7F2112", false, 0.0f);
+  expectOil("NO DATA", false, 0.0f);
+  expectOil("61 [TIMEOUT]", false, 0.0f);
+
   expectReply("224402", "6244026E", ECU_VALUE);
   expectReply("224402", "612F10462 44026E", ECU_VALUE);
   expectReply("1A80", "BUS INIT: OK|5A8000112233", ECU_VALUE);

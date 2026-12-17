@@ -19,3 +19,4 @@ int ecuScanTotal();
 bool ecuScanSkip(unsigned char service, int id);
 void ecuScanRequest(const EcuScanBlock& block, int id, char* out, size_t n);
 EcuReply ecuScanReply(const char* request, const char* reply);
+bool ecuKwpOil(const char* reply, float& celsius);
