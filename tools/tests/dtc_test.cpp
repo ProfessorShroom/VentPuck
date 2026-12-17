@@ -57,6 +57,11 @@ int main() {
   expectCodes("43010301|43010301", "P0301");
   expectCodes("008|0:430303010420|1:C1000000000000", "P0301 P0420 U0100");
 
+  expectCodes("43000000000000", "");
+  expectCodes("43013300000000", "P0133");
+  expectCodes("43004403010000", "P0044 P0301");
+  expectCodes("43013301710300|43042000000000", "P0133 P0171 P0300 P0420");
+
   for (int count : {9, 14, 31}) {
     DtcList list;
     dtcParse(manyCodes(count).c_str(), &list);

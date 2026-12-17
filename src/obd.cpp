@@ -51,6 +51,8 @@ static ble_gap_upd_params refused = {};
 static volatile uint32_t refusedAt = 0;
 static bool refusedLogged = false;
 static bool carAnswered = false;
+static bool canBus = false;
+static bool canRefused = false;
 static uint32_t carCheckedAt = 0;
 static const uint32_t CAR_CHECK_MS = 5000;
 static uint32_t replyCount = 0;
@@ -728,6 +730,11 @@ static bool testDid(uint16_t did, const char* name, const char* unit, float& out
 
 static void probeRenault() {
   Log.println("\n--- Renault engine ECU requests (service 22 to 7E0) ---");
+  renaultOil = renaultBaro = renaultBoost = renaultVolt = false;
+  if (!canBus) {
+    Log.println("  Skipped, the car isn't connected over CAN");
+    return;
+  }
   cmd("ATSH7E0", 3000);
   float v;
   float boostMbar = NAN;
@@ -845,6 +852,10 @@ static void probeBmw() {
     Log.println("  Standard PID 5C already works, so no BMW request is needed");
     return;
   }
+  if (!canBus) {
+    Log.println("  Skipped, the car isn't connected over CAN");
+    return;
+  }
   const char* names[] = {"raw frame, reply filter 612", "raw frame, no reply filter", "extended addressing 12"};
   for (int v = 0; v < 3; v++) {
     uint8_t d[4];
@@ -892,14 +903,40 @@ static void printSummary() {
   Log.println("RPM at idle, and MAP/boost near 0 bar at idle.\n");
 }
 
+static bool isBmw() { return g_settings.vehicle == "bmwe8x" || g_settings.vehicle == "bmwe8xturbo"; }
+
+static void tryCan() {
+  Log.println("The car answered, but not over CAN. Trying CAN...");
+  cmd("ATSP6", 3000);
+  String r = cmd("0100", 10000);
+  Log.printf("0100 over CAN -> %s\n", r.c_str());
+  if (r.indexOf("4100") >= 0) {
+    canBus = true;
+    Log.println("Using CAN");
+    return;
+  }
+  canRefused = true;
+  for (int i = 0; i < 3; i++) {
+    cmd("ATSP0", 3000);
+    r = cmd("0100", 10000);
+    Log.printf("No CAN, going back: 0100 -> %s\n", r.c_str());
+    if (r.indexOf("4100") >= 0) return;
+    delay(1000);
+  }
+}
+
 static void probe() {
   memset(supported, 0, sizeof supported);
   memset(worked, 0, sizeof worked);
   carAnswered = false;
   Log.println("\n--- Probing supported PIDs ---");
 
-  Log.printf("0100 warm-up -> %s\n", cmd("0100", 10000).c_str());
-  Log.printf("ATDP -> %s\n", cmd("ATDP", 3000).c_str());
+  String warmUp = cmd("0100", 10000);
+  Log.printf("0100 warm-up -> %s\n", warmUp.c_str());
+  String protocol = cmd("ATDP", 3000);
+  canBus = protocol.indexOf("CAN") >= 0;
+  Log.printf("ATDP -> %s\n", protocol.c_str());
+  if (isBmw() && !canBus && !canRefused && warmUp.indexOf("4100") >= 0) tryCan();
 
   uint8_t d[8];
   for (int base = 0x00; base <= 0x60; base += 0x20) {
@@ -936,7 +973,7 @@ static void probe() {
     }
   }
   if (g_settings.vehicle == "meganers3" || g_settings.vehicle == "clio4rs" || g_settings.vehicle == "megane4rs") probeRenault();
-  if (g_settings.vehicle == "bmwe8x" || g_settings.vehicle == "bmwe8xturbo") probeBmw();
+  if (isBmw()) probeBmw();
   printSummary();
   Log.println("--- Probe done ---\n");
   carCheckedAt = millis();

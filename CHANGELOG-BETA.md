@@ -2,6 +2,15 @@
 
 Release notes for beta versions. Full releases are in [CHANGELOG.md](CHANGELOG.md).
 
+## 1.1.15.0b4
+
+### Changed
+- If a BMW connects over the older KWP connection, VentPuck now tries CAN too, which may be faster and give oil temperature. If the car doesn't answer over CAN, it goes back to KWP.
+
+### Fixed
+- On BMWs connected over KWP, such as an E82 1 Series, only the voltage worked. VentPuck's request for oil temperature stopped the car answering anything after it, so it's now only sent over CAN.
+- Fault codes could be wrong or missing on cars that don't use CAN.
+
 ## 1.1.15.0b3
 
 ### Changed

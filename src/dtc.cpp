@@ -38,7 +38,8 @@ static void processMessage(const char* hex, DtcList* out) {
   int start = 1;
   int end = n;
   int declared = bytes[1];
-  if (n >= 2 + declared * 2) {
+  bool hasCount = n != 7;
+  if (hasCount && n >= 2 + declared * 2) {
     start = 2;
     end = 2 + declared * 2;
   }
