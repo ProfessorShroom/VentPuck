@@ -7,6 +7,7 @@
 #include "settings.h"
 #include "dtc.h"
 #include "adapterPick.h"
+#include "ecuScan.h"
 #include <Preferences.h>
 #include <math.h>
 #include <esp_task_wdt.h>
@@ -1270,6 +1271,134 @@ static void handleDtcCommand() {
   }
 }
 
+static void dropEcuScan() {
+  g_ecuScan.start = false;
+  if (g_ecuScan.state == ECUS_RUNNING) g_ecuScan.state = ECUS_OFFLINE;
+}
+
+static bool ecuScanGoing() {
+  while (pauseRequested && !stopping && !pickRequested && !g_ecuScan.stop && client->isConnected()) {
+    pauseActive = true;
+    esp_task_wdt_reset();
+    delay(100);
+  }
+  if (!pauseRequested) pauseActive = false;
+  return !stopping && !pickRequested && !g_ecuScan.stop && client->isConnected();
+}
+
+static String ecuAsk(const char* request) {
+  if (!canBus) return cmd(String(request) + "1", 3000);
+  char frame[20];
+  snprintf(frame, sizeof frame, "12%02X%s", (unsigned)(strlen(request) / 2), request);
+  String padded = frame;
+  while (padded.length() < 16) padded += "00";
+  return cmd(padded, 3000);
+}
+
+static void ecuAddress() {
+  if (canBus) {
+    cmd("ATCAF0", 2000);
+    cmd("ATSH6F1", 2000);
+    cmd("ATH1", 2000);
+    cmd("ATCRA612", 2000);
+  } else {
+    cmd("ATAL", 2000);
+    Log.printf("  ATSH8112F1 -> %s\n", cmd("ATSH8112F1", 2000).c_str());
+  }
+}
+
+static bool ecuAnswers() {
+  const char* tests[] = {"1A80", "2100", "224402"};
+  for (int attempt = 0; attempt < 2; attempt++) {
+    if (attempt) Log.printf("  No answer, restarting the connection: ATPC -> %s\n", cmd("ATPC", 3000).c_str());
+    for (const char* t : tests) {
+      if (!ecuScanGoing()) return false;
+      String r = ecuAsk(t);
+      Log.printf("  test %s -> %s\n", t, r.c_str());
+      if (ecuScanReply(t, r.c_str()) != ECU_NONE) return true;
+    }
+  }
+  return false;
+}
+
+static void ecuScanBlocks() {
+  static const int MAX_SILENT = 20;
+  int total = ecuScanTotal();
+  int before = 0;
+  for (int b = 0; b < ECU_SCAN_BLOCK_COUNT; b++) {
+    const EcuScanBlock& block = ECU_SCAN_BLOCKS[b];
+    Log.printf("Service %02X, %s:\n", block.service, block.name);
+    int values = 0, rejected = 0, silent = 0, silentRun = 0;
+    const char* ended = "";
+    for (int id = block.first; id <= block.last; id++) {
+      if (!ecuScanGoing()) {
+        ended = ", stopped early";
+        break;
+      }
+      g_ecuScan.percent = (before + id - block.first) * 100 / total;
+      if (ecuScanSkip(block.service, id)) continue;
+      char request[12];
+      ecuScanRequest(block, id, request, sizeof request);
+      String r = ecuAsk(request);
+      EcuReply kind = ecuScanReply(request, r.c_str());
+      silentRun = kind == ECU_NONE ? silentRun + 1 : 0;
+      if (kind == ECU_VALUE || kind == ECU_OTHER) {
+        Log.printf("  %s -> %s%s\n", request, r.c_str(), kind == ECU_OTHER ? " (unexpected)" : "");
+        if (kind == ECU_VALUE) g_ecuScan.found = g_ecuScan.found + 1;
+        values++;
+      } else if (kind == ECU_NONE) {
+        silent++;
+      } else {
+        if (!rejected++) Log.printf("  first refusal: %s -> %s\n", request, r.c_str());
+      }
+      if (kind == ECU_NO_SERVICE) {
+        ended = ", the car doesn't have this service";
+        break;
+      }
+      if (silentRun >= MAX_SILENT) {
+        ended = ", gave up after 20 without a reply";
+        break;
+      }
+    }
+    Log.printf("  %d logged, %d refused, %d without a reply%s\n", values, rejected, silent, ended);
+    before += block.last - block.first + 1;
+    if (!ecuScanGoing()) return;
+  }
+}
+
+static void handleEcuScan() {
+  if (!g_ecuScan.start) return;
+  g_ecuScan.start = false;
+  Log.println("\n--- Engine scan (reads only) ---");
+  float kph = NAN;
+  bool speedRead = readValue(0x0D, kph) || readValue(0x0D, kph);
+  DtcClearCheck check = dtcClearCheck(speedRead, kph);
+  if (check != DTC_CLEAR_OK) {
+    Log.printf("Engine scan refused: %s\n", check == DTC_CLEAR_MOVING ? "the car is moving" : "couldn't read the speed");
+    g_ecuScan.state = check == DTC_CLEAR_MOVING ? ECUS_MOVING : ECUS_NO_SPEED;
+    return;
+  }
+  float rpm = NAN, coolant = NAN, intake = NAN;
+  readValue(0x0C, rpm);
+  readValue(0x05, coolant);
+  readValue(0x0F, intake);
+  Log.printf("%s, rpm %.0f, coolant %.1f C, intake air %.1f C\n", canBus ? "CAN" : "Not CAN", rpm, coolant, intake);
+  clearLive();
+  ecuAddress();
+  bool answered = ecuAnswers();
+  if (answered) ecuScanBlocks();
+  bool connected = client->isConnected();
+  EcuScanState result = !connected ? ECUS_OFFLINE : g_ecuScan.stop || stopping || pickRequested ? ECUS_STOPPED : answered ? ECUS_DONE : ECUS_NO_REPLY;
+  Log.printf("--- Engine scan %s, %d value(s) found ---\n\n",
+             result == ECUS_DONE ? "finished" : result == ECUS_NO_REPLY ? "got no answer" : result == ECUS_OFFLINE ? "lost the connection" : "stopped",
+             (int)g_ecuScan.found);
+  g_ecuScan.state = result;
+  if (!connected || stopping || pickRequested) return;
+  initAdapter();
+  probe();
+  resetRate();
+}
+
 static void handleSerial() {
   while (Serial.available()) {
     char c = (char)Serial.read();
@@ -1309,6 +1438,7 @@ static void handleSerial() {
 LiveData g_live;
 WantData g_want;
 DtcStatus g_dtc;
+EcuScanStatus g_ecuScan;
 
 static volatile bool stopped = false;
 
@@ -1380,12 +1510,14 @@ static void obdTask(void*) {
     logInterval(true);
     resetRate();
     dropDtcCommand();
+    dropEcuScan();
     g_live.state = OBD_LIVE;
 
     while (!stopping && !pickRequested && client && client->isConnected()) {
       esp_task_wdt_reset();
       handleSerial();
       handleDtcCommand();
+      if (!pauseRequested) handleEcuScan();
       pauseActive = pauseRequested;
       if (pauseActive) holdLive();
       if (pollEnabled && !pauseActive) {
@@ -1412,6 +1544,7 @@ static void obdTask(void*) {
     }
     g_live.state = OBD_SEARCHING;
     dropDtcCommand();
+    dropEcuScan();
     clearLive();
     delay(1000);
   }

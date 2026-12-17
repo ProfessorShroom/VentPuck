@@ -19,6 +19,7 @@ size_t g_logoLen = 0;
 LiveData g_live;
 WantData g_want;
 DtcStatus g_dtc;
+EcuScanStatus g_ecuScan;
 SdLog Log;
 size_t SdLog::write(uint8_t) { return 1; }
 size_t SdLog::write(const uint8_t*, size_t n) { return n; }
@@ -229,6 +230,52 @@ int main(int argc, char** argv) {
     fprintf(stderr, "Choosing Automatic didn't work\n");
     return 1;
   }
+
+  String realVehicle = g_settings.vehicle;
+  if (!lv_obj_has_flag(menuBtn[27], LV_OBJ_FLAG_HIDDEN)) {
+    fprintf(stderr, "The engine scan shows for a car that isn't a BMW\n");
+    return 1;
+  }
+  g_settings.vehicle = "bmwe8x";
+  updateMenuRows();
+  if (lv_obj_has_flag(menuBtn[27], LV_OBJ_FLAG_HIDDEN) == isBetaBuild()) {
+    fprintf(stderr, "The engine scan should only show in betas\n");
+    return 1;
+  }
+  char ecuPath[512];
+  openEcuScan();
+  run(300);
+  snprintf(ecuPath, sizeof ecuPath, "%s/ecuNoLog.ppm", outDir);
+  if (!savePpm(ecuPath) || !lv_obj_has_flag(ecuStart, LV_OBJ_FLAG_HIDDEN)) return 1;
+  g_sdOk = true;
+  g_settings.sdLog = true;
+  run(300);
+  snprintf(ecuPath, sizeof ecuPath, "%s/ecuReady.ppm", outDir);
+  if (!savePpm(ecuPath)) return 1;
+  lv_event_send(ecuStart, LV_EVENT_CLICKED, nullptr);
+  g_ecuScan.percent = 42;
+  g_ecuScan.found = 7;
+  run(300);
+  snprintf(ecuPath, sizeof ecuPath, "%s/ecuRunning.ppm", outDir);
+  if (!savePpm(ecuPath)) return 1;
+  if (!g_ecuScan.start || !lv_obj_has_flag(ecuClose, LV_OBJ_FLAG_HIDDEN)) {
+    fprintf(stderr, "Starting the engine scan didn't work\n");
+    return 1;
+  }
+  lv_event_send(ecuStart, LV_EVENT_CLICKED, nullptr);
+  g_ecuScan.state = ECUS_DONE;
+  run(300);
+  snprintf(ecuPath, sizeof ecuPath, "%s/ecuDone.ppm", outDir);
+  if (!savePpm(ecuPath)) return 1;
+  lv_event_send(ecuClose, LV_EVENT_CLICKED, nullptr);
+  if (!g_ecuScan.stop || !lv_obj_has_flag(ecuObj, LV_OBJ_FLAG_HIDDEN)) {
+    fprintf(stderr, "Stopping or closing the engine scan didn't work\n");
+    return 1;
+  }
+  g_sdOk = false;
+  g_settings.sdLog = false;
+  g_settings.vehicle = realVehicle;
+  updateMenuRows();
   closeMenu();
 
   g_live.coolantC = 118;

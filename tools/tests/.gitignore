@@ -2,3 +2,4 @@ versionCompare_test
 dtc_test
 tempAlert_test
 adapterPick_test
+ecuScan_test

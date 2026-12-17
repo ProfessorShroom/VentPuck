@@ -30,8 +30,8 @@ static const int LOAD_PAGE = 7;
 static const int RUN_PAGE = 8;
 static const int FAULT_PAGE = 9;
 static const int HOME_SLOTS = 4;
-static const int MENU_ROWS = 27;
-static const int MENU_ORDER[MENU_ROWS] = {0, 1, 26, 2, 3, 4, 23, 24, 5, 19, 20, 6, 7, 8, 9, 10, 11, 17, 12, 13, 25, 22, 14, 15, 18, 21, 16};
+static const int MENU_ROWS = 28;
+static const int MENU_ORDER[MENU_ROWS] = {0, 1, 26, 2, 3, 4, 23, 24, 5, 19, 20, 6, 7, 8, 9, 10, 11, 17, 12, 13, 25, 22, 14, 15, 18, 27, 21, 16};
 
 struct MetricDef {
   const char* key;
@@ -115,6 +115,10 @@ static lv_obj_t* stripCoolVal;
 static lv_obj_t* menuObj;
 static lv_obj_t* menuBar;
 static lv_obj_t* pickObj = nullptr;
+static lv_obj_t* ecuObj = nullptr;
+static lv_obj_t* ecuText = nullptr;
+static lv_obj_t* ecuStart = nullptr;
+static lv_obj_t* ecuClose = nullptr;
 static lv_obj_t* runTitle;
 static lv_obj_t* runValue;
 static lv_obj_t* runStatus;
@@ -953,6 +957,9 @@ static void menuText(int id, char* out, size_t n) {
     case 20:
       snprintf(out, n, "Top reading: %s", g_settings.topReading ? "On" : "Off");
       break;
+    case 27:
+      snprintf(out, n, "Engine scan (beta)");
+      break;
     case 18:
       snprintf(out, n, "SD logging: %s", !g_sdOk ? "No card" : (g_settings.sdLog ? "On" : "Off"));
       break;
@@ -967,7 +974,15 @@ static void menuText(int id, char* out, size_t n) {
 static lv_obj_t* makeLabel(lv_obj_t* parent, const lv_font_t* font, lv_color_t col, int x, int y, int w,
                            lv_text_align_t align);
 
+static bool isBetaBuild() {
+  const char* b = strrchr(FW_VERSION, 'b');
+  return b && b[1] >= '0' && b[1] <= '9';
+}
+
 static void updateMenuRows() {
+  bool bmw = g_settings.vehicle == "bmwe8x" || g_settings.vehicle == "bmwe8xturbo";
+  if (isBetaBuild() && bmw) lv_obj_clear_flag(menuBtn[27], LV_OBJ_FLAG_HIDDEN);
+  else lv_obj_add_flag(menuBtn[27], LV_OBJ_FLAG_HIDDEN);
   if (vehicleHasBoost()) lv_obj_clear_flag(menuBtn[3], LV_OBJ_FLAG_HIDDEN);
   else lv_obj_add_flag(menuBtn[3], LV_OBJ_FLAG_HIDDEN);
 }
@@ -1068,6 +1083,7 @@ static void applyTheme() {
   if (menuObj) lv_obj_set_style_bg_color(menuObj, lv_color_hex(t.menuBg), 0);
   if (menuBar) lv_obj_set_style_bg_color(menuBar, lv_color_hex(t.menuBg), 0);
   if (pickObj) lv_obj_set_style_bg_color(pickObj, lv_color_hex(t.menuBg), 0);
+  if (ecuObj) lv_obj_set_style_bg_color(ecuObj, lv_color_hex(t.menuBg), 0);
   applyThemeStyles();
 }
 
@@ -1313,6 +1329,102 @@ static void openPicker() {
   if (!pickTimer) pickTimer = lv_timer_create(pickCb, PICK_TICK_MS, nullptr);
 }
 
+static lv_timer_t* ecuTimer = nullptr;
+
+static void ecuRefresh() {
+  char text[160];
+  EcuScanState state = g_ecuScan.state;
+  bool logging = g_sdOk && g_settings.sdLog;
+  bool running = state == ECUS_RUNNING;
+  const char* status = "";
+  switch (state) {
+    case ECUS_IDLE:
+      status = logging ? "Asks the engine computer what it can read, and saves it to the log. Takes a few minutes. Stay parked with the engine running."
+                       : "Turn on SD logging first, as the results are saved to the log.";
+      break;
+    case ECUS_RUNNING: break;
+    case ECUS_DONE: status = "Finished. Download the log from Wi-Fi setup."; break;
+    case ECUS_STOPPED: status = "Stopped."; break;
+    case ECUS_NO_REPLY: status = "The engine computer didn't answer. The log has the details."; break;
+    case ECUS_MOVING: status = "Stop the car first."; break;
+    case ECUS_NO_SPEED: status = "Can't read the speed. Is the ignition on?"; break;
+    case ECUS_OFFLINE: status = "Not connected to the car."; break;
+  }
+  if (running) {
+    snprintf(text, sizeof text, "%s\n%d%%\n%d found", g_ecuScan.stop ? "Stopping..." : "Scanning, stay parked...", (int)g_ecuScan.percent, (int)g_ecuScan.found);
+  } else if (state == ECUS_DONE || state == ECUS_STOPPED) {
+    snprintf(text, sizeof text, "%s\n%d found", status, (int)g_ecuScan.found);
+  } else {
+    snprintf(text, sizeof text, "%s", status);
+  }
+  setText(ecuText, text);
+  setText(lv_obj_get_child(ecuStart, 0), running ? "Stop" : state == ECUS_IDLE ? "Start" : "Scan again");
+  if (lv_obj_has_flag(ecuStart, LV_OBJ_FLAG_HIDDEN) == logging) {
+    if (logging) lv_obj_clear_flag(ecuStart, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(ecuStart, LV_OBJ_FLAG_HIDDEN);
+  }
+  if (lv_obj_has_flag(ecuClose, LV_OBJ_FLAG_HIDDEN) != running) {
+    if (running) lv_obj_add_flag(ecuClose, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_clear_flag(ecuClose, LV_OBJ_FLAG_HIDDEN);
+  }
+}
+
+static void ecuTick(lv_timer_t*) { ecuRefresh(); }
+
+static void ecuStartClick(lv_event_t*) {
+  if (g_ecuScan.state == ECUS_RUNNING) {
+    g_ecuScan.stop = true;
+  } else if (g_live.state != OBD_LIVE) {
+    g_ecuScan.state = ECUS_OFFLINE;
+  } else {
+    g_ecuScan.stop = false;
+    g_ecuScan.percent = 0;
+    g_ecuScan.found = 0;
+    g_ecuScan.state = ECUS_RUNNING;
+    g_ecuScan.start = true;
+  }
+  ecuRefresh();
+}
+
+static void ecuCloseClick(lv_event_t*) {
+  if (g_ecuScan.state == ECUS_RUNNING) return;
+  lv_obj_add_flag(ecuObj, LV_OBJ_FLAG_HIDDEN);
+  if (ecuTimer) lv_timer_del(ecuTimer);
+  ecuTimer = nullptr;
+}
+
+static void openEcuScan() {
+  if (g_ecuScan.state != ECUS_RUNNING) g_ecuScan.state = ECUS_IDLE;
+  ecuRefresh();
+  lv_obj_clear_flag(ecuObj, LV_OBJ_FLAG_HIDDEN);
+  if (!ecuTimer) ecuTimer = lv_timer_create(ecuTick, 200, nullptr);
+}
+
+static lv_obj_t* ecuLabel(lv_obj_t* parent, const lv_font_t* font, const char* text) {
+  lv_obj_t* l = lv_label_create(parent);
+  lv_obj_set_style_text_font(l, font, 0);
+  lv_obj_set_style_text_color(l, lv_color_hex(0xFFFFFF), 0);
+  lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+  lv_label_set_text(l, text);
+  return l;
+}
+
+static lv_obj_t* ecuButton(const char* text, uint32_t colour, lv_event_cb_t cb) {
+  lv_obj_t* b = makeButton(ecuObj, 0, 0, 260, 58, colour);
+  lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, nullptr);
+  lv_obj_center(ecuLabel(b, &lv_font_montserrat_20, text));
+  return b;
+}
+
+static void buildEcuScan() {
+  ecuLabel(ecuObj, &lv_font_montserrat_28, "ENGINE SCAN");
+  ecuText = ecuLabel(ecuObj, &lv_font_montserrat_20, "");
+  lv_obj_set_width(ecuText, 340);
+  ecuStart = ecuButton("Start", 0x5A1FE0, ecuStartClick);
+  ecuClose = ecuButton("Close", 0x2A0A78, ecuCloseClick);
+  lv_obj_add_flag(ecuObj, LV_OBJ_FLAG_HIDDEN);
+}
+
 template <size_t N>
 static int nextStep(const int (&steps)[N], int current) {
   for (int step : steps) {
@@ -1340,6 +1452,10 @@ static void menuClick(lv_event_t* e) {
   }
   if (id == 26) {
     openPicker();
+    return;
+  }
+  if (id == 27) {
+    openEcuScan();
     return;
   }
   if (id == 25) {
@@ -1652,11 +1768,6 @@ static void buildFaultPage(lv_obj_t* scr) {
   lv_obj_center(clearLbl);
 }
 
-static bool isBetaBuild() {
-  const char* b = strrchr(FW_VERSION, 'b');
-  return b && b[1] >= '0' && b[1] <= '9';
-}
-
 static LinkIcon makeLink(lv_obj_t* parent, const char* symbol) {
   LinkIcon link = {nullptr, nullptr, -1};
   link.box = lv_obj_create(parent);
@@ -1792,6 +1903,8 @@ static void buildMenu(lv_obj_t* scr) {
   lv_obj_add_flag(menuObj, LV_OBJ_FLAG_HIDDEN);
   pickObj = makeMenuPanel(scr);
   lv_obj_add_flag(pickObj, LV_OBJ_FLAG_HIDDEN);
+  ecuObj = makeMenuPanel(scr);
+  buildEcuScan();
   buildBetaModal(scr);
 }
 

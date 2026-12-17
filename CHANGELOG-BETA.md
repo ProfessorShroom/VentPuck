@@ -2,6 +2,11 @@
 
 Release notes for beta versions. Full releases are in [CHANGELOG.md](CHANGELOG.md).
 
+## 1.1.15.0b5
+
+### Added
+- **Engine scan (beta)** in the menu, for BMWs only, to help find readings such as oil temperature. It asks the engine computer for a range of values and saves the replies to the log, so turn on **SD logging** first. It only reads, and needs the car parked with the engine running. It takes a few minutes, and the normal readings stop until it's done. It's only in beta versions.
+
 ## 1.1.15.0b4
 
 ### Changed

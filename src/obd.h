@@ -47,6 +47,18 @@ struct DtcStatus {
 
 extern DtcStatus g_dtc;
 
+enum EcuScanState : uint8_t { ECUS_IDLE, ECUS_RUNNING, ECUS_DONE, ECUS_STOPPED, ECUS_NO_REPLY, ECUS_MOVING, ECUS_NO_SPEED, ECUS_OFFLINE };
+
+struct EcuScanStatus {
+  volatile EcuScanState state = ECUS_IDLE;
+  volatile bool start = false;
+  volatile bool stop = false;
+  volatile int percent = 0;
+  volatile int found = 0;
+};
+
+extern EcuScanStatus g_ecuScan;
+
 void obdStart();
 void obdStop();
 void obdPause(bool pause);
