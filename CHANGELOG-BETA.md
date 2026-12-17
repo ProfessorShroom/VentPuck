@@ -2,6 +2,19 @@
 
 Release notes for beta versions. Full releases are in [CHANGELOG.md](CHANGELOG.md).
 
+## 1.1.15.0b6
+
+### Added
+- The fault code scan now also reads pending codes, which are faults the car has noticed but not confirmed yet. They're shown in orange under "Pending codes found", taking turns with any stored codes.
+- After a scan, the screen shows whether the engine light is on and how many codes the car says it has. If the car reports codes but VentPuck couldn't read any, it says so instead of "No fault codes".
+
+### Changed
+- Wi-Fi passwords are no longer kept in `settings.ini` on the SD card, only in the gauge's own memory. Any already on the card are moved to the gauge the first time it starts. You can still type one into `settings.ini`, and it's taken off the card once it's saved. If you move the card to another gauge, you'll need to enter the password again.
+- `settings.ini` is written to a temporary file first, so losing power while it's being saved can't leave you with half a file.
+
+### Fixed
+- **Engine scan** could save the car's VIN in the log, as part of another reply. It now skips that request. If you ran the scan on 1.1.15.0b5, don't share that log publicly.
+
 ## 1.1.15.0b5
 
 ### Added

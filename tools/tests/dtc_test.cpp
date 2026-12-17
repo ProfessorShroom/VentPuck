@@ -21,6 +21,32 @@ static void expectCodes(const char* reply, const char* want) {
   }
 }
 
+static void expectPending(const char* stored, const char* pending, const char* want) {
+  DtcList known, list;
+  dtcParse(stored, &known);
+  dtcParse(pending, &list, DTC_PENDING);
+  dtcRemove(&list, known);
+  std::string got;
+  for (int i = 0; i < list.count; i++) {
+    if (i) got += " ";
+    got += list.codes[i];
+  }
+  if (got != want) {
+    printf("FAIL pending \"%s\": got \"%s\", expected \"%s\"\n", pending, got.c_str(), want);
+    failures++;
+  }
+}
+
+static void expectStatus(const char* reply, bool wantOk, bool wantLight, int wantCount) {
+  bool light;
+  int count;
+  bool ok = dtcStatusParse(reply, &light, &count);
+  if (ok != wantOk || light != wantLight || count != wantCount) {
+    printf("FAIL status \"%s\": got %d %d %d\n", reply, ok, light, count);
+    failures++;
+  }
+}
+
 static void expectClear(bool read, float kph, DtcClearCheck want) {
   DtcClearCheck got = dtcClearCheck(read, kph);
   if (got != want) {
@@ -61,6 +87,21 @@ int main() {
   expectCodes("43013300000000", "P0133");
   expectCodes("43004403010000", "P0044 P0301");
   expectCodes("43013301710300|43042000000000", "P0133 P0171 P0300 P0420");
+
+  expectPending("4300", "4700", "");
+  expectPending("4300", "47010301", "P0301");
+  expectPending("43010301", "470203010420", "P0420");
+  expectPending("4300", "43010301", "");
+  expectPending("43000000000000", "47013300000000", "P0133");
+  expectPending("4300", "008|0:470303010420|1:C1000000000000", "P0301 P0420 U0100");
+  expectCodes("47010301", "");
+
+  expectStatus("410100076500", true, false, 0);
+  expectStatus("410182076500", true, true, 2);
+  expectStatus("410103076500|410181000000", true, true, 4);
+  expectStatus("410100410183", true, false, 0);
+  expectStatus("NO DATA", false, false, 0);
+  expectStatus("4101", false, false, 0);
 
   for (int count : {9, 14, 31}) {
     DtcList list;

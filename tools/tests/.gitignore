@@ -3,3 +3,4 @@ dtc_test
 tempAlert_test
 adapterPick_test
 ecuScan_test
+wifiKeep_test

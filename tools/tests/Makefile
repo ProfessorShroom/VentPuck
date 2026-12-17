@@ -1,12 +1,13 @@
 ROOT := ../..
 CXXFLAGS := -std=gnu++17 -Wall -Wextra -Werror -I$(ROOT)/src
 
-test: versionCompare_test dtc_test tempAlert_test adapterPick_test ecuScan_test
+test: versionCompare_test dtc_test tempAlert_test adapterPick_test ecuScan_test wifiKeep_test
 	./versionCompare_test
 	./dtc_test
 	./tempAlert_test
 	./adapterPick_test
 	./ecuScan_test
+	./wifiKeep_test
 
 versionCompare_test: versionCompare_test.cpp $(ROOT)/src/versionCompare.cpp
 	$(CXX) $(CXXFLAGS) -o $@ $^
@@ -23,7 +24,10 @@ adapterPick_test: adapterPick_test.cpp $(ROOT)/src/adapterPick.cpp
 ecuScan_test: ecuScan_test.cpp $(ROOT)/src/ecuScan.cpp
 	$(CXX) $(CXXFLAGS) -o $@ $^
 
+wifiKeep_test: wifiKeep_test.cpp $(ROOT)/src/wifiKeep.h
+	$(CXX) $(CXXFLAGS) -o $@ $<
+
 clean:
-	rm -f versionCompare_test dtc_test tempAlert_test adapterPick_test ecuScan_test
+	rm -f versionCompare_test dtc_test tempAlert_test adapterPick_test ecuScan_test wifiKeep_test
 
 .PHONY: test clean

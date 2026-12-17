@@ -1244,9 +1244,25 @@ static void handleDtcCommand() {
     Log.printf("DTC scan reply: %s | %d code(s)\n", r.c_str(), list.count);
     if (list.count == 0 && replyHasFailure(r)) {
       g_dtc.count = 0;
+      g_dtc.pendingCount = 0;
       g_dtc.state = DTCS_ERROR;
       return;
     }
+    r = cmd("07", 6000);
+    DtcList pending;
+    dtcParse(r.c_str(), &pending, DTC_PENDING);
+    g_dtc.pendingRead = pending.count > 0 || r.indexOf("47") >= 0;
+    dtcRemove(&pending, list);
+    Log.printf("DTC pending reply: %s | %d not already stored\n", r.c_str(), pending.count);
+    r = cmd("0101", 6000);
+    bool light = false;
+    int reported = 0;
+    g_dtc.statusRead = dtcStatusParse(r.c_str(), &light, &reported);
+    g_dtc.engineLight = light;
+    g_dtc.reported = reported;
+    Log.printf("DTC status reply: %s | engine light %s, car reports %d\n", r.c_str(), !g_dtc.statusRead ? "unknown" : light ? "on" : "off", reported);
+    for (int i = 0; i < pending.count; i++) strcpy(g_dtc.pending[i], pending.codes[i]);
+    g_dtc.pendingCount = pending.count;
     for (int i = 0; i < list.count; i++) strcpy(g_dtc.codes[i], list.codes[i]);
     g_dtc.count = list.count;
     g_dtc.state = DTCS_DONE;
@@ -1264,6 +1280,7 @@ static void handleDtcCommand() {
     Log.printf("DTC clear reply: %s\n", r.c_str());
     if (r.indexOf("44") >= 0 && !replyHasFailure(r)) {
       g_dtc.count = 0;
+      g_dtc.pendingCount = 0;
       g_dtc.state = DTCS_CLEARED;
     } else {
       g_dtc.state = DTCS_ERROR;

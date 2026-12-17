@@ -154,6 +154,35 @@ int main(int argc, char** argv) {
     saved++;
   }
 
+  showPage(FAULT_PAGE, false);
+  g_dtc.state = DTCS_SCANNING;
+  run(300);
+  strcpy(g_dtc.codes[0], "P0301");
+  strcpy(g_dtc.codes[1], "P0420");
+  strcpy(g_dtc.pending[0], "P0171");
+  g_dtc.count = 2;
+  g_dtc.pendingCount = 1;
+  g_dtc.pendingRead = g_dtc.statusRead = g_dtc.engineLight = true;
+  g_dtc.reported = 2;
+  g_dtc.state = DTCS_DONE;
+  const char* faultShots[] = {"faultStored", "faultPending", "faultNone"};
+  const char* faultWant[] = {"P0301  P0420  ", "P0171  ", ""};
+  for (int i = 0; i < 3; i++) {
+    if (i == 2) {
+      g_dtc.count = g_dtc.pendingCount = g_dtc.reported = 0;
+      g_dtc.engineLight = false;
+    }
+    run(i == 1 ? 4000 : 500);
+    char faultPath[512];
+    snprintf(faultPath, sizeof faultPath, "%s/%s.ppm", outDir, faultShots[i]);
+    if (!savePpm(faultPath)) return 1;
+    if (strcmp(lv_label_get_text(faultCodes), faultWant[i]) != 0) {
+      fprintf(stderr, "%s shows \"%s\"\n", faultShots[i], lv_label_get_text(faultCodes));
+      return 1;
+    }
+  }
+  g_dtc.state = DTCS_IDLE;
+
   showPage(0, false);
   openMenu();
   lv_obj_invalidate(lv_scr_act());

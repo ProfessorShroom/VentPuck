@@ -12,6 +12,7 @@ const EcuScanBlock ECU_SCAN_BLOCKS[] = {
 const int ECU_SCAN_BLOCK_COUNT = sizeof ECU_SCAN_BLOCKS / sizeof ECU_SCAN_BLOCKS[0];
 
 static const int VIN_ID = 0x90;
+static const int VIN_PARTS_ID = 0x86;
 
 int ecuScanTotal() {
   int total = 0;
@@ -19,7 +20,7 @@ int ecuScanTotal() {
   return total;
 }
 
-bool ecuScanSkip(unsigned char service, int id) { return service == 0x1A && id == VIN_ID; }
+bool ecuScanSkip(unsigned char service, int id) { return service == 0x1A && (id == VIN_ID || id == VIN_PARTS_ID); }
 
 void ecuScanRequest(const EcuScanBlock& block, int id, char* out, size_t n) {
   snprintf(out, n, "%02X%0*X", block.service, block.idBytes * 2, id);

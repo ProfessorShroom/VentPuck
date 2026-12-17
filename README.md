@@ -24,7 +24,7 @@ Built for my Renault Megane 3 RS, with a generic OBD2 mode for other cars. Suppo
 - **BMW E8x**
 
 
-Releases and betas are on the [Releases](https://github.com/ProfessorShroom/VentPuck/releases) page.
+Releases and betas are on the [Releases](https://github.com/ProfessorShroom/VentPuck/releases) page. Anything marked **(beta)** below is only in the 1.1.15.0 betas so far.
 
 ### Features
 
@@ -35,7 +35,9 @@ Releases and betas are on the [Releases](https://github.com/ProfessorShroom/Vent
 - **0-60 mph** timer (or 0-100 km/h if you use km/h). It arms itself when you scroll to it and reads speed at the full rate. Tap to reset, and your best time is saved.
 - Outside air temperature at the top of every screen, which turns ice blue with a snowflake at 3°C or below. If the car doesn't report it, the battery voltage is shown instead on most screens. Both can be turned off with **Top reading** in the menu.
 - **Shut down** in the menu turns VentPuck off. Tap the screen or cycle the power to start it again.
-- **Fault codes** screen. Scan only runs when you press the button, and clearing codes is a tap and hold with a progress bar. It refuses to clear while the car is moving, or if it can't read the speed.
+- **Fault codes** screen. Scan only runs when you press the button, and clearing codes is a tap and hold with a progress bar. It refuses to clear while the car is moving, or if it can't read the speed. **(beta)** It also shows pending codes, which the car has noticed but not confirmed yet, and whether the engine light is on.
+- **Adapter** in the menu **(beta)**, to pick your OBD2 adapter from a list of the ones nearby.
+- **Engine scan** in the menu **(beta)**, for BMWs only. It asks the engine computer which values it can read and saves the replies to the log, to help find readings such as oil temperature.
 - Press and hold on any screen for the settings menu: car, speed, boost and temperature units, brightness, flip screen, top reading, start screen, home screen readings, boot animation, boot sound, dark mode, theme, oil and coolant warnings, Wi-Fi setup, auto update, update channel, SD logging, shut down and version.
 - Dark mode with a pure black background, which suits the AMOLED.
 - Colour mode, if you prefer, which by default uses my classic blue to purple gradient. You can configure any colours you want in the .ini file.
@@ -73,7 +75,7 @@ Colour mode:
 | Megane 3 RS | Renault Megane 3 RS (X95) | Standard OBD2 readings plus oil temperature, boost, battery voltage and barometric pressure from the engine ECU. |
 | Megane 4 RS | Renault Megane 4 RS (XFB) | Same requests as the Megane 3 RS: oil temperature, boost, battery voltage and barometric pressure from the engine ECU. Untested so far. |
 | Clio 4 RS | Renault Clio 4 RS (X98) | Same requests as the Megane 3 RS: oil temperature, boost, battery voltage and barometric pressure from the engine ECU. Untested so far. |
-| BMW E8x | BMW 1 Series E8x (E81 / E82 / E87 / E88) | Standard OBD2 readings plus an experimental oil temperature request to the engine computer, still being tested. No boost screen. |
+| BMW E8x | BMW 1 Series E8x (E81 / E82 / E87 / E88) | Standard OBD2 readings plus an experimental oil temperature request to the engine computer, still being tested. No boost screen. If yours connects over KWP instead of CAN, use the beta, because on 1.1.14.0 only the voltage works. There's no oil temperature over KWP yet. |
 | BMW E8x 135i/1M | BMW 135i and 1M (E82 / E88) | Same as BMW E8x, with the boost screen. |
 | Generic Boost | Any turbo or supercharged car with OBD2 | Standard OBD2 readings only, so some screens such as oil temperature may show nothing. |
 | Generic NA | Any naturally aspirated cars with OBD2 | Same as Generic Boost, without the boost screen. |
@@ -129,9 +131,10 @@ sd_log=false
 | --- | --- |
 | `vehicle` | `generic` (Generic Boost), `genericna` (Generic NA), `meganers3`, `clio4rs`, `megane4rs`, `bmwe8x`, `bmwe8xturbo` (135i / 1M) |
 | `adapter_name` | Part of the adapter's Bluetooth name, not case sensitive (default `OBDLink`). With the default, VentPuck uses any other BLE OBD adapter if it can't find an OBDLink. With any other name, it only uses an adapter that matches. Leave it empty to use the first BLE OBD adapter it finds |
+| `adapter_address` | **(beta)** Filled in when you choose an adapter in the menu, and then only that one is used. Leave it empty to go by `adapter_name` |
 | `update` | `true` or `false`, whether to check for updates in the background after it starts |
 | `update_channel` | `release` or `beta` |
-| `ssid`, `password` | Your Wi-Fi, only used to check for updates, you can provide up to 5 different networks |
+| `ssid`, `password` | Your Wi-Fi, only used to check for updates, you can provide up to 5 different networks. See below for where the password is kept |
 | `colour1`, `colour2` | Dial gradient as hex `#RRGGBB`, outer edge and middle, used with the `purple` theme |
 | `speed_unit` | `mph` or `kph` |
 | `boost_unit` | `bar`, `psi` or `kpa` |
@@ -148,7 +151,9 @@ sd_log=false
 | `theme` | Theme, in both dark and colour mode: `purple`, `blue`, `cyan`, `green`, `yellow`, `orange`, `red`, `pink`, `white`, `bmw` (all text BMW cluster orange), `bmwmodern` (orange labels, white readings) or `bmwsport` (red labels, white readings). The old `accent` key still works |
 | `sd_log` | `true` or `false`, writes the serial output to `ventpuck.log` on the card (also in the menu as **SD logging**). See [Getting the log](#getting-the-log) |
 
-The Wi-Fi password is stored as plain text, and VentPuck only ever joins your Wi-Fi to check for updates.
+VentPuck only ever joins your Wi-Fi to check for updates.
+
+Up to 1.1.14.0, your Wi-Fi passwords are kept as plain text in `settings.ini`, even if you added them from your phone. **(beta)** From 1.1.15.0b6 they're only kept in the gauge's own memory, which isn't encrypted. You can still type one into `settings.ini`, and VentPuck moves it to the gauge the next time it starts. If you move the card to another gauge, you'll need to enter the password again.
 
 ### Wi-Fi setup
 
@@ -171,7 +176,7 @@ The log helps to work out what's going on if something isn't working with your c
 3. Choose **Download log** at the bottom of the page. If nothing downloads, stay on VentPuck's Wi-Fi and open `192.168.4.1` in your normal browser, as the page that opens by itself often can't download files.
 4. Choose **Finish and restart VentPuck**.
 
-The log includes your Wi-Fi name and the names and addresses of nearby Bluetooth devices, so be careful where you share it.
+The log includes your Wi-Fi name and the names and addresses of nearby Bluetooth devices, so be careful where you share it. If you've run **Engine scan**, it may also include your car's VIN.
 
 ### Updates
 

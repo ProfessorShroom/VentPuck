@@ -131,6 +131,7 @@ static lv_obj_t* animOld = nullptr;
 static int animDir = 0;
 static const int SLIDE_MS = 240;
 static lv_obj_t* faultCodes;
+static lv_obj_t* faultLight;
 static lv_obj_t* clearBar;
 static lv_obj_t* clearBtn;
 static lv_timer_t* runTimer = nullptr;
@@ -427,23 +428,32 @@ static void runCb(lv_timer_t*) {
 static void updateFaultLabels() {
   const uint32_t CODES_PER_PAGE = 9;
   const uint32_t CODES_PAGE_MS = 4000;
+  static uint32_t shownFrom = 0;
   DtcState state = g_dtc.state;
-  int count = g_dtc.count;
-  bool showCodes = count > 0 && (state == DTCS_DONE || state == DTCS_MOVING || state == DTCS_NO_SPEED);
-  int first = 0;
-  char found[40];
-  snprintf(found, sizeof found, "Fault codes found");
-  if (showCodes && count > (int)CODES_PER_PAGE) {
-    uint32_t pages = (count + CODES_PER_PAGE - 1) / CODES_PER_PAGE;
-    first = (int)((lv_tick_get() / CODES_PAGE_MS) % pages * CODES_PER_PAGE);
-  }
+  if (state == DTCS_SCANNING) shownFrom = lv_tick_get();
+  bool scanned = state == DTCS_DONE || state == DTCS_MOVING || state == DTCS_NO_SPEED;
+  int stored = scanned ? (int)g_dtc.count : 0;
+  int waiting = scanned ? (int)g_dtc.pendingCount : 0;
+  bool showCodes = stored + waiting > 0;
+  int storedPages = (stored + (int)CODES_PER_PAGE - 1) / (int)CODES_PER_PAGE;
+  int pages = storedPages + (waiting + (int)CODES_PER_PAGE - 1) / (int)CODES_PER_PAGE;
+  int page = pages ? (int)(lv_tick_elaps(shownFrom) / CODES_PAGE_MS % pages) : 0;
+  bool showPending = showCodes && page >= storedPages;
+  int count = showPending ? waiting : stored;
+  int first = (showPending ? page - storedPages : page) * (int)CODES_PER_PAGE;
   int last = first + (int)CODES_PER_PAGE < count ? first + (int)CODES_PER_PAGE : count;
-  if (count > (int)CODES_PER_PAGE) snprintf(found, sizeof found, "Fault codes %d-%d of %d", first + 1, last, count);
+  const char* kind = showPending ? "Pending" : "Fault";
+  char found[40];
+  if (count > (int)CODES_PER_PAGE) snprintf(found, sizeof found, "%s codes %d-%d of %d", kind, first + 1, last, count);
+  else snprintf(found, sizeof found, "%s codes found", kind);
+  const char* none = g_dtc.statusRead && g_dtc.reported > 0 ? "Car reports codes, none read"
+                     : g_dtc.pendingRead                    ? "No fault codes"
+                                                            : "None stored, pending not read";
   const char* status = "Press Scan";
   switch (state) {
     case DTCS_IDLE: break;
     case DTCS_SCANNING: status = "Working..."; break;
-    case DTCS_DONE: status = count == 0 ? "No fault codes" : found; break;
+    case DTCS_DONE: status = showCodes ? found : none; break;
     case DTCS_ERROR: status = "No reply from the car"; break;
     case DTCS_CLEARED: status = "Cleared. Scan to check"; break;
     case DTCS_MOVING: status = "Stop the car first"; break;
@@ -456,11 +466,16 @@ static void updateFaultLabels() {
   char buf[96] = "";
   if (showCodes) {
     for (int i = first; i < last; i++) {
-      strcat(buf, g_dtc.codes[i]);
+      strcat(buf, showPending ? g_dtc.pending[i] : g_dtc.codes[i]);
       strcat(buf, (i - first) % 3 == 2 ? "\n" : "  ");
     }
   }
+  lv_obj_set_style_text_color(faultCodes, lv_color_hex(showPending ? 0xFFB45A : 0xFFFFFF), 0);
   setText(faultCodes, buf);
+  char light[48] = "";
+  if (scanned && !g_dtc.statusRead) snprintf(light, sizeof light, "Engine light not read");
+  else if (scanned) snprintf(light, sizeof light, "Engine light %s, car reports %d", g_dtc.engineLight ? "on" : "off", (int)g_dtc.reported);
+  setText(faultLight, light);
   if (buf[0]) lv_obj_add_flag(faultIcon, LV_OBJ_FLAG_HIDDEN);
   else if (lv_obj_has_flag(faultIcon, LV_OBJ_FLAG_HIDDEN)) lv_obj_clear_flag(faultIcon, LV_OBJ_FLAG_HIDDEN);
 }
@@ -1740,6 +1755,8 @@ static void buildFaultPage(lv_obj_t* scr) {
   lv_label_set_text(faultStatus, "Press Scan");
   faultCodes = makeLabel(pageObj[FAULT_PAGE], &lv_font_montserrat_28, lv_color_hex(0xFFFFFF), 63, 170, 340, LV_TEXT_ALIGN_CENTER);
   lv_label_set_text(faultCodes, "");
+  faultLight = makeLabel(pageObj[FAULT_PAGE], &lv_font_montserrat_16, LAVENDER, 0, 393, SCREEN, LV_TEXT_ALIGN_CENTER);
+  lv_label_set_text(faultLight, "");
 
   lv_obj_t* scanBtn = makeButton(pageObj[FAULT_PAGE], 103, 262, 260, 56, 0x5A1FE0);
   lv_obj_add_event_cb(scanBtn, scanEvent, LV_EVENT_CLICKED, nullptr);

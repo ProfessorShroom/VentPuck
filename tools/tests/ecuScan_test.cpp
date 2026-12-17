@@ -42,8 +42,8 @@ int main() {
   expectRequest(1, 0x05, "2105");
   expectRequest(2, 0x4402, "224402");
 
-  if (!ecuScanSkip(0x1A, 0x90) || ecuScanSkip(0x21, 0x90) || ecuScanSkip(0x1A, 0x80)) {
-    printf("FAIL the VIN request isn't the only one skipped\n");
+  if (!ecuScanSkip(0x1A, 0x90) || !ecuScanSkip(0x1A, 0x86) || ecuScanSkip(0x21, 0x90) || ecuScanSkip(0x21, 0x86) || ecuScanSkip(0x1A, 0x80)) {
+    printf("FAIL the wrong requests are skipped\n");
     failures++;
   }
   for (int i = 0; i < ECU_SCAN_BLOCK_COUNT; i++) {

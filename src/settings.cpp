@@ -1,6 +1,7 @@
 // Copyright © Charlie Howard 2026 All rights reserved
 #include "settings.h"
 #include "sdlog.h"
+#include "wifiKeep.h"
 #include "FS.h"
 #include "SD_MMC.h"
 #include "esp_heap_caps.h"
@@ -277,11 +278,19 @@ static void applyKey(String key, String val) {
   }
 }
 
-static void loadSettingsFile() {
+static int loadSettingsFile() {
+  String savedSsid[WIFI_SLOTS], savedPassword[WIFI_SLOTS];
+  bool given[WIFI_SLOTS] = {false};
+  for (int i = 0; i < WIFI_SLOTS; i++) {
+    savedSsid[i] = g_settings.wifiSsid[i];
+    savedPassword[i] = g_settings.wifiPassword[i];
+    g_settings.wifiPassword[i] = "";
+  }
   File f = SD_MMC.open("/settings.ini", FILE_READ);
   if (!f) {
-    Log.println("Settings: couldn't open settings.ini, using defaults");
-    return;
+    Log.println("Settings: couldn't open settings.ini, using the settings saved on the gauge");
+    for (int i = 0; i < WIFI_SLOTS; i++) g_settings.wifiPassword[i] = savedPassword[i];
+    return 0;
   }
   while (f.available()) {
     String line = f.readStringUntil('\n');
@@ -293,11 +302,36 @@ static void loadSettingsFile() {
     applyKey(line.substring(0, eq), line.substring(eq + 1));
   }
   f.close();
+  int onCard = 0;
+  for (int i = 0; i < WIFI_SLOTS; i++) {
+    given[i] = g_settings.wifiPassword[i].length() > 0;
+    if (given[i]) onCard++;
+  }
+  wifiKeepPasswords(savedSsid, savedPassword, g_settings.wifiSsid, g_settings.wifiPassword, given, WIFI_SLOTS);
   Log.println("Settings: loaded settings.ini");
+  return onCard;
 }
 
-static bool writeIni() {
-  File f = SD_MMC.open("/settings.ini", FILE_WRITE);
+static bool savedOnGauge(const char* key) {
+  Preferences p;
+  if (!p.begin("ventpuck", true)) return false;
+  bool same = p.isKey(key) && p.getString(key) == iniValue(key);
+  p.end();
+  return same;
+}
+
+static bool writePassword(File& f, const char* key) {
+  String value = iniValue(key);
+  if (value.length() && savedOnGauge(key)) {
+    f.printf("# %s is saved on the gauge, not here. To change it, add a line with %s= and the new one\n", key, key);
+    return true;
+  }
+  f.printf("%s=%s\n", key, value.c_str());
+  return !value.length();
+}
+
+static bool writeIniTo(const char* path) {
+  File f = SD_MMC.open(path, FILE_WRITE);
   if (!f) return false;
   f.print("# VentPuck settings. All optional, and missing values use the defaults.\n");
   f.print("# Comments must be on their own line, because hex colours start with #.\n");
@@ -313,13 +347,13 @@ static bool writeIni() {
   f.printf("update_channel=%s\n", iniValue("update_channel").c_str());
   f.print("# Up to 5 Wi-Fi networks, and it joins the strongest one it can see\n");
   f.printf("ssid=%s\n", iniValue("ssid").c_str());
-  f.printf("password=%s\n", iniValue("password").c_str());
+  bool passwordsOff = writePassword(f, "password");
   for (int i = 2; i <= WIFI_SLOTS; i++) {
     char key[16];
     snprintf(key, sizeof key, "ssid%d", i);
     f.printf("%s=%s\n", key, iniValue(key).c_str());
     snprintf(key, sizeof key, "password%d", i);
-    f.printf("%s=%s\n", key, iniValue(key).c_str());
+    if (!writePassword(f, key)) passwordsOff = false;
   }
   f.print("\n");
   f.print("# Dial gradient as hex #RRGGBB, used with the purple theme: colour1 = outer edge, colour2 = middle\n");
@@ -352,7 +386,29 @@ static bool writeIni() {
   f.print("# Logging: true writes the serial output to ventpuck.log on the card\n");
   f.printf("sd_log=%s\n", iniValue("sd_log").c_str());
   f.close();
+  if (!passwordsOff) Log.println("Settings: a Wi-Fi password couldn't be saved on the gauge, so it's still on the card");
   return true;
+}
+
+static bool iniComplete(const char* path) {
+  File f = SD_MMC.open(path, FILE_READ);
+  if (!f) return false;
+  String last = "sd_log=" + iniValue("sd_log") + "\n";
+  size_t size = f.size();
+  bool ok = size > last.length() && f.seek(size - last.length()) && f.readStringUntil('\0') == last;
+  f.close();
+  return ok;
+}
+
+static bool writeIni() {
+  const char* path = "/settings.ini";
+  const char* fresh = "/settings.new";
+  if (!writeIniTo(fresh) || !iniComplete(fresh)) {
+    SD_MMC.remove(fresh);
+    return false;
+  }
+  if (SD_MMC.exists(path) && !SD_MMC.remove(path)) return false;
+  return SD_MMC.rename(fresh, path);
 }
 
 static void nvsLoad() {
@@ -420,8 +476,13 @@ void settingsInit() {
   nvsLoad();
   g_sdOk = mountSd();
   if (g_sdOk) {
-    if (SD_MMC.exists("/settings.ini")) loadSettingsFile();
-    else if (writeIni()) Log.println("Settings: no settings.ini found, created one on the card");
+    if (SD_MMC.exists("/settings.ini")) {
+      int onCard = loadSettingsFile();
+      if (onCard) {
+        Log.printf("Settings: %d Wi-Fi password(s) on the card, moving to the gauge\n", onCard);
+        settingsSave();
+      }
+    } else if (writeIni()) Log.println("Settings: no settings.ini found, created one on the card");
     loadLogo();
   }
   Log.printf("Settings: vehicle=%s update=%d wifi=%d colour1=#%06X colour2=#%06X units=%s/%s/%s brightness=%d boot_animation=%d boot_sound=%d\n",

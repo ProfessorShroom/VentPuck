@@ -43,6 +43,12 @@ struct DtcStatus {
   volatile DtcState state = DTCS_IDLE;
   volatile int count = 0;
   char codes[DTC_MAX][6] = {{0}};
+  volatile int pendingCount = 0;
+  char pending[DTC_MAX][6] = {{0}};
+  volatile bool pendingRead = false;
+  volatile bool statusRead = false;
+  volatile bool engineLight = false;
+  volatile int reported = 0;
 };
 
 extern DtcStatus g_dtc;
