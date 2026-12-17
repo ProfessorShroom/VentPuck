@@ -113,6 +113,7 @@ static lv_obj_t* stripOilVal;
 static lv_obj_t* stripCoolIcon;
 static lv_obj_t* stripCoolVal;
 static lv_obj_t* menuObj;
+static lv_obj_t* menuBar;
 static lv_obj_t* pickObj = nullptr;
 static lv_obj_t* runTitle;
 static lv_obj_t* runValue;
@@ -873,7 +874,7 @@ static void menuText(int id, char* out, size_t n) {
   char tmp[24];
   switch (id) {
     case 0:
-      snprintf(out, n, "Close");
+      snprintf(out, n, LV_SYMBOL_CLOSE);
       break;
     case 1:
       snprintf(tmp, sizeof tmp, "%s", vehicleLabel());
@@ -1065,6 +1066,7 @@ static void applyTheme() {
     }
   }
   if (menuObj) lv_obj_set_style_bg_color(menuObj, lv_color_hex(t.menuBg), 0);
+  if (menuBar) lv_obj_set_style_bg_color(menuBar, lv_color_hex(t.menuBg), 0);
   if (pickObj) lv_obj_set_style_bg_color(pickObj, lv_color_hex(t.menuBg), 0);
   applyThemeStyles();
 }
@@ -1253,7 +1255,10 @@ static void buildPickRows(PickState state) {
   pickText("OBD ADAPTER", &lv_font_montserrat_28, 0xFFFFFF);
   const FoundList& list = obdPickFound();
   const char* status = "Getting ready...";
-  if (state == PICK_SEARCHING) status = "Searching...";
+  if (state == PICK_WAITING && updaterWifiActive()) {
+    status = pickAutoPending ? "Switching to Automatic after the update check..." : "Waiting for the update check to finish...";
+  } else if (pickAutoPending) status = "Switching to Automatic...";
+  else if (state == PICK_SEARCHING) status = "Searching...";
   else if (state == PICK_DONE) status = list.count ? "Tap yours to use it" : "Nothing found. Is it plugged in, with the ignition on?";
   pickText(status, &lv_font_montserrat_20, 0xFFFFFF);
   if (state == PICK_DONE) {
@@ -1268,6 +1273,10 @@ static void buildPickRows(PickState state) {
   if (state == PICK_DONE) pickRow("Search again", nullptr, PICK_AGAIN);
   pickRow("Cancel", nullptr, PICK_CANCEL);
   lv_obj_scroll_to_y(pickObj, 0, LV_ANIM_OFF);
+}
+
+static int pickView(PickState state) {
+  return state + (state == PICK_WAITING && updaterWifiActive() ? 10 : 0) + (pickAutoPending ? 20 : 0);
 }
 
 static void pickCb(lv_timer_t* t) {
@@ -1287,8 +1296,8 @@ static void pickCb(lv_timer_t* t) {
     closePicker();
     return;
   }
-  if (state != pickShown) {
-    pickShown = state;
+  if (pickView(state) != pickShown) {
+    pickShown = pickView(state);
     buildPickRows(state);
   }
 }
@@ -1297,8 +1306,9 @@ static void openPicker() {
   pickClosed = false;
   pickAutoPending = false;
   obdPickSearch();
-  pickShown = obdPickState();
-  buildPickRows((PickState)pickShown);
+  PickState state = obdPickState();
+  pickShown = pickView(state);
+  buildPickRows(state);
   lv_obj_clear_flag(pickObj, LV_OBJ_FLAG_HIDDEN);
   if (!pickTimer) pickTimer = lv_timer_create(pickCb, PICK_TICK_MS, nullptr);
 }
@@ -1750,11 +1760,19 @@ static lv_obj_t* makeMenuPanel(lv_obj_t* scr) {
 
 static void buildMenu(lv_obj_t* scr) {
   menuObj = makeMenuPanel(scr);
+  menuBar = lv_obj_create(menuObj);
+  lv_obj_remove_style_all(menuBar);
+  lv_obj_add_flag(menuBar, LV_OBJ_FLAG_FLOATING);
+  lv_obj_set_size(menuBar, SCREEN, 84);
+  lv_obj_align(menuBar, LV_ALIGN_TOP_MID, 0, -90);
+  lv_obj_set_style_bg_color(menuBar, lv_color_hex(0x0D0620), 0);
+  lv_obj_set_style_bg_opa(menuBar, LV_OPA_COVER, 0);
   for (int row = 0; row < MENU_ROWS; row++) {
     int i = MENU_ORDER[row];
-    lv_obj_t* b = lv_btn_create(menuObj);
-    lv_obj_set_size(b, 340, 58);
-    lv_obj_set_style_radius(b, 29, 0);
+    lv_obj_t* b = lv_btn_create(i == 0 ? menuBar : menuObj);
+    lv_obj_set_size(b, i == 0 ? 60 : 340, i == 0 ? 60 : 58);
+    lv_obj_set_style_radius(b, i == 0 ? 30 : 29, 0);
+    if (i == 0) lv_obj_align(b, LV_ALIGN_TOP_MID, 0, 14);
     styleButton(b, i == 0);
     menuBtn[i] = b;
     if (i == 16) {
@@ -1768,6 +1786,8 @@ static void buildMenu(lv_obj_t* scr) {
     lv_obj_set_style_text_color(menuLabel[i], lv_color_hex(0xFFFFFF), 0);
     lv_obj_center(menuLabel[i]);
   }
+  lv_obj_set_style_text_font(menuLabel[0], &lv_font_montserrat_28, 0);
+  lv_obj_move_foreground(menuBar);
   refreshMenu();
   lv_obj_add_flag(menuObj, LV_OBJ_FLAG_HIDDEN);
   pickObj = makeMenuPanel(scr);

@@ -2,6 +2,15 @@
 
 Release notes for beta versions. Full releases are in [CHANGELOG.md](CHANGELOG.md).
 
+## 1.1.15.0b3
+
+### Changed
+- The settings menu now has an X that stays at the top while you scroll, so you can close it from anywhere in the list. It replaces the **Close** row.
+- If you open **Adapter** during an update check, it now says it's waiting for the check to finish, and shows when you've tapped **Automatic**.
+
+### Fixed
+- Update checks often stopped with "Couldn't get the time", even with Wi-Fi connected. VentPuck now tries up to 3 times and switches between two time servers.
+
 ## 1.1.15.0b2
 
 ### Changed

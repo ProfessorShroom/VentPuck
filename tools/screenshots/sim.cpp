@@ -49,7 +49,8 @@ void updaterRequestNow() {}
 void wifiSetupRequest() {}
 void updaterBoot() {}
 const char* updaterReady() { return nullptr; }
-bool updaterWifiActive() { return false; }
+static bool g_wifiActive = false;
+bool updaterWifiActive() { return g_wifiActive; }
 bool updaterWifiConnected() { return false; }
 bool updaterStatus(char*, size_t) { return false; }
 void obdStart() {}
@@ -164,7 +165,44 @@ int main(int argc, char** argv) {
   }
   printf("Saved %s\n", menuPath);
 
+  lv_area_t closeTop, closeScrolled;
+  lv_obj_get_coords(menuBtn[0], &closeTop);
+  lv_obj_scroll_to_y(menuObj, 600, LV_ANIM_OFF);
+  run(300);
+  lv_obj_get_coords(menuBtn[0], &closeScrolled);
+  char scrolledPath[512];
+  snprintf(scrolledPath, sizeof scrolledPath, "%s/menuScrolled.ppm", outDir);
+  if (!savePpm(scrolledPath)) {
+    fprintf(stderr, "Couldn't write %s\n", scrolledPath);
+    return 1;
+  }
+  printf("Saved %s\n", scrolledPath);
+  if (closeTop.y1 != closeScrolled.y1) {
+    fprintf(stderr, "The menu's close button moved when scrolling\n");
+    return 1;
+  }
+  lv_event_send(menuBtn[0], LV_EVENT_CLICKED, nullptr);
+  if (menuOpen || !lv_obj_has_flag(menuObj, LV_OBJ_FLAG_HIDDEN)) {
+    fprintf(stderr, "The menu's close button didn't work\n");
+    return 1;
+  }
+  openMenu();
+  run(300);
+
+  g_wifiActive = true;
   openPicker();
+  g_pickState = PICK_WAITING;
+  run(300);
+  char waitPath[512];
+  snprintf(waitPath, sizeof waitPath, "%s/adaptersWaiting.ppm", outDir);
+  if (!savePpm(waitPath)) return 1;
+  lv_event_send(lv_obj_get_child(pickObj, 2), LV_EVENT_CLICKED, nullptr);
+  run(300);
+  snprintf(waitPath, sizeof waitPath, "%s/adaptersWaitingAuto.ppm", outDir);
+  if (!savePpm(waitPath)) return 1;
+  pickAutoPending = false;
+  g_wifiActive = false;
+  g_pickState = PICK_SEARCHING;
   run(300);
   foundAdd(g_found, {"OBDLink CX", "48:23:35:9b:8e:03", -69, true, true, true});
   foundAdd(g_found, {"OBDII", "11:22:33:44:55:66", -88, true, true, false});

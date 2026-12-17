@@ -143,14 +143,24 @@ static bool connectWifi(uint32_t perNetworkMs) {
   return ok;
 }
 
+static const int CLOCK_TRIES = 3;
+static const uint32_t CLOCK_TRY_MS = 8000;
+
+static bool clockSet() { return time(nullptr) >= 1700000000; }
+
 static bool syncClock() {
-  configTime(0, 0, "pool.ntp.org", "time.cloudflare.com");
-  uint32_t t0 = millis();
-  while (time(nullptr) < 1700000000 && millis() - t0 < 10000) {
-    if (!quiet) displayLoop();
-    delay(50);
+  const char* servers[] = {"pool.ntp.org", "time.cloudflare.com"};
+  for (int attempt = 0; attempt < CLOCK_TRIES; attempt++) {
+    if (attempt) Log.printf("Update: no time yet, retrying (%d of %d)\n", attempt + 1, CLOCK_TRIES);
+    configTime(0, 0, servers[attempt % 2], servers[(attempt + 1) % 2]);
+    uint32_t t0 = millis();
+    while (!clockSet() && millis() - t0 < CLOCK_TRY_MS) {
+      if (!quiet) displayLoop();
+      delay(50);
+    }
+    if (clockSet()) return true;
   }
-  return time(nullptr) >= 1700000000;
+  return false;
 }
 
 static void configureTls(NetworkClientSecure& client) {
