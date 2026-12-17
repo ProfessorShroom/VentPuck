@@ -51,6 +51,33 @@ static uint16_t loggedInterval = 0;
 static ble_gap_upd_params refused = {};
 static volatile uint32_t refusedAt = 0;
 static bool refusedLogged = false;
+static const uint32_t PAIR_SLOW_MS = 10000;
+static const char* NO_PAIR_KEY = "noPair";
+static String noPairAddress;
+static bool pairTimedOut = false;
+
+static void setNoPair(const String& addr) {
+  if (noPairAddress == addr) return;
+  noPairAddress = addr;
+  Preferences p;
+  if (p.begin("ventpuck", false)) {
+    p.putString(NO_PAIR_KEY, addr);
+    p.end();
+  }
+  Log.println(addr.length() ? "Secure connection: this adapter works without it, skipping it from now on"
+                            : "Secure connection: trying it again next time");
+}
+
+static void loadNoPair() {
+  Preferences p;
+  if (!p.begin("ventpuck", true)) return;
+  if (p.isKey(NO_PAIR_KEY)) noPairAddress = p.getString(NO_PAIR_KEY);
+  p.end();
+}
+
+static void tryPairingAgain(const String& addr) {
+  if (addr == noPairAddress) setNoPair("");
+}
 static bool carAnswered = false;
 static bool canBus = false;
 static bool canRefused = false;
@@ -402,7 +429,15 @@ static bool connectAdapter() {
   esp_task_wdt_reset();
   Log.printf("Connected, MTU %u\n", client->getMTU());
 
-  Log.printf("Secure connection: %s\n", client->secureConnection() ? "ok" : "not established");
+  pairTimedOut = false;
+  if (targetAddr == noPairAddress) {
+    Log.println("Secure connection: skipped, this adapter doesn't answer it");
+  } else {
+    uint32_t pairAt = millis();
+    bool secure = client->secureConnection();
+    pairTimedOut = !secure && client->isConnected() && millis() - pairAt >= PAIR_SLOW_MS;
+    Log.printf("Secure connection: %s after %u ms\n", secure ? "ok" : "not established", (unsigned)(millis() - pairAt));
+  }
   logInterval(true);
 
   esp_task_wdt_reset();
@@ -425,6 +460,7 @@ static bool connectAdapter() {
 
   if (!rxChar || !txChar) {
     Log.println("Couldn't find a serial service (FFF0 with FFF1/FFF2, or FFE0 with FFE1).");
+    tryPairingAgain(targetAddr);
     if (guessed) {
       if (!fastLink) rejectAdapter(targetAddr);
       client->disconnect();
@@ -434,6 +470,7 @@ static bool connectAdapter() {
   }
   if (!rxChar->subscribe(true, onNotify)) {
     Log.println("Couldn't subscribe to notifications.");
+    tryPairingAgain(targetAddr);
     if (guessed) {
       if (!fastLink) rejectAdapter(targetAddr);
       client->disconnect();
@@ -443,6 +480,7 @@ static bool connectAdapter() {
   }
   if (guessed && !answersLikeObd()) {
     Log.println("It doesn't answer like an OBD adapter, trying another.");
+    tryPairingAgain(targetAddr);
     rejectAdapter(targetAddr);
     client->disconnect();
     return false;
@@ -1491,6 +1529,7 @@ static void obdTask(void*) {
   NimBLEDevice::setSecurityInitKey(keyDistEnc);
   NimBLEDevice::setSecurityRespKey(keyDistEnc);
   Log.printf("Stored bonds: %d\n", NimBLEDevice::getNumBonds());
+  loadNoPair();
 
   for (;;) {
     g_live.state = OBD_SEARCHING;
@@ -1523,6 +1562,8 @@ static void obdTask(void*) {
     g_live.state = OBD_CONNECTED;
     lastTimedOut = false;
     initAdapter();
+    if (!gotPrompt) tryPairingAgain(currentAddress);
+    else if (pairTimedOut) setNoPair(currentAddress);
     probe();
     logInterval(true);
     resetRate();
@@ -1553,6 +1594,7 @@ static void obdTask(void*) {
     } else {
       Log.println("Disconnected, reconnecting...");
       if (millis() - connectedAt < FAST_TRIAL_MS) {
+        tryPairingAgain(currentAddress);
         useAck("the connection dropped early");
         slowLink("the fast connection dropped early");
       } else if (refusedAt && millis() - refusedAt < FAST_TRIAL_MS) {

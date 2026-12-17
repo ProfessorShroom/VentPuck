@@ -41,6 +41,7 @@ static lv_obj_t* titleLbl = nullptr;
 static lv_obj_t* statusLbl = nullptr;
 static lv_obj_t* bar = nullptr;
 static bool quiet = false;
+static bool paused = false;
 static char readyTag[32] = "";
 static volatile bool ready = false;
 static volatile bool wifiActive = false;
@@ -141,6 +142,32 @@ static bool connectWifi(uint32_t perNetworkMs) {
   bool ok = multi.run(perNetworkMs) == WL_CONNECTED;
   if (ok) Log.printf("Update: joined '%s'\n", WiFi.SSID().c_str());
   return ok;
+}
+
+static const int RANGE_TRIES = 3;
+
+static bool knownWifiInRange() {
+  WiFi.mode(WIFI_STA);
+  for (int attempt = 0; attempt < RANGE_TRIES; attempt++) {
+    if (attempt) delay(2000);
+    int n = WiFi.scanNetworks();
+    bool known = false;
+    for (int i = 0; i < n && !known; i++) {
+      String ssid = WiFi.SSID(i);
+      for (int s = 0; s < WIFI_SLOTS; s++) known = known || (ssid.length() && ssid == g_settings.wifiSsid[s]);
+    }
+    WiFi.scanDelete();
+    Log.printf("Update: looked for Wi-Fi with the readings running, %d found, %s\n", n, known ? "one is saved" : "none saved");
+    if (known || n < 0) return true;
+  }
+  return false;
+}
+
+static void pauseReadings() {
+  Log.println(g_live.state == OBD_LIVE ? "Update: pausing car readings for the update check"
+                                       : "Update: pausing the adapter search for the update check");
+  paused = true;
+  obdPause(true);
 }
 
 static const int CLOCK_TRIES = 3;
@@ -400,6 +427,16 @@ static void runCheck(bool forced) {
   }
   Log.printf("Update: running %s, channel %s, %d Wi-Fi network(s) set\n", FW_VERSION, g_settings.updateChannel.c_str(),
                 wifiCount());
+  if (quiet && !paused) {
+    uiShow("UPDATES", "Looking for Wi-Fi...", -1);
+    if (!knownWifiInRange()) {
+      Log.println("Update: no saved Wi-Fi in range, skipping the check");
+      uiShow("UPDATES", "No saved Wi-Fi in range", -1);
+      radioOff();
+      return;
+    }
+    pauseReadings();
+  }
   uiShow("UPDATES", "Connecting to Wi-Fi...", -1);
   bool joined = false;
   for (int attempt = 0; attempt < (forced ? 1 : 3) && !joined; attempt++) {
@@ -501,12 +538,13 @@ static void backgroundTask(void*) {
   uint32_t t0 = millis();
   while (g_live.state != OBD_LIVE && millis() - t0 < 30000) delay(500);
   quiet = true;
-  Log.println(g_live.state == OBD_LIVE ? "Update: pausing car readings for the update check"
-                                       : "Update: pausing the adapter search for the update check");
-  obdPause(true);
+  if (g_live.state == OBD_STARTING || g_live.state == OBD_SEARCHING) pauseReadings();
   checkAndInstall(false);
-  obdPause(false);
-  Log.println("Update: Bluetooth resumed");
+  if (paused) {
+    obdPause(false);
+    Log.println("Update: Bluetooth resumed");
+  }
+  paused = false;
   quiet = false;
   vTaskDelete(nullptr);
 }

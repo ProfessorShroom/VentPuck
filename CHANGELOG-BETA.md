@@ -2,6 +2,12 @@
 
 Release notes for beta versions. Full releases are in [CHANGELOG.md](CHANGELOG.md).
 
+## 1.1.15.0b7
+
+### Changed
+- Away from your saved Wi-Fi, the automatic update check no longer pauses the car readings. VentPuck now looks for your Wi-Fi with the readings running, and only pauses them if it finds it.
+- Some adapters never answer when VentPuck tries to set up a secure connection, which held up the readings by about 30 seconds every time. VentPuck now remembers if an adapter works without one and skips that step. The first connection on this version still has the wait. If the adapter then stops working properly, VentPuck tries the secure connection again.
+
 ## 1.1.15.0b6
 
 ### Added
